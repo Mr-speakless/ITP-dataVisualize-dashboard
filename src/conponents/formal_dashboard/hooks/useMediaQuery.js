@@ -34,5 +34,11 @@ export function useMediaQuery(query, defaultValue = false) {
 }
 
 export function useCompactLayout() {
-  return useMediaQuery('(max-width: 639px)')
+  return useMediaQuery('(max-width: 639px), (max-height: 500px) and (pointer: coarse)')
+}
+
+// Small screens show the region list as a panel over half of the screen, so the chart stays visible beside it.
+// The same query is used in index.css.
+export function useSheetLayout() {
+  return useMediaQuery('(max-width: 767px), (max-height: 500px)')
 }

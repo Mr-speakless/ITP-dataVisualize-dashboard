@@ -11,6 +11,7 @@ import NycBoroughMap from './chartConponents/NycBoroughMap.jsx'
 import NycZipcodeMap from './chartConponents/NycZipcodeMap.jsx'
 import RegionBreadcrumb from './chartConponents/RegionBreadcrumb.jsx'
 import { useNestedRegionLevel, useNycCityRow } from './hooks/useNestedRegionLevel.js'
+import { useSheetLayout } from './hooks/useMediaQuery.js'
 import { usePeriodRows } from './hooks/usePeriodRows.js'
 import {
   DEFAULT_WORLD_DATE,
@@ -102,6 +103,26 @@ const MiddleChartArea = () => {
   const [seriesError, setSeriesError] = useState('')
   const pendingMapDatesRef = useRef(new Set())
   const controlsRowRef = useRef(null)
+  const chartAreaRef = useRef(null)
+  // Phones list the values below the timeline instead of over the chart.
+  const [valuesSlot, setValuesSlot] = useState(null)
+  const isSheet = useSheetLayout()
+  const isSheetOpen = isSidebarOpen && isSheet
+
+  // The panel covers the lower half of a phone, so the chart moves into the upper half when it opens.
+  const showChartArea = useCallback(() => {
+    chartAreaRef.current?.scrollIntoView({
+      block: 'start',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    })
+  }, [])
+
+  useEffect(() => {
+    if (isSheetOpen) {
+      showChartArea()
+    }
+  }, [isSheetOpen, showChartArea])
+
   const regionalSnapshotDate = useMemo(
     () => (chart ? selectedDate : timelineDate || selectedDate),
     [chart, selectedDate, timelineDate]
@@ -604,7 +625,7 @@ const MiddleChartArea = () => {
   const worldwideDeaths = countries.reduce((sum, country) => sum + country.totals.deaths, 0)
 
   return (
-    <section className="w-full bg-white py-6 sm:py-10">
+    <section className={`w-full bg-white py-6 sm:py-10 ${isSheetOpen ? 'has-region-panel' : ''}`}>
       <div className="mx-auto flex w-full max-w-[1240px] flex-col items-start gap-5 px-4 sm:gap-6 sm:px-5">
         <div className="ty-h2 w-full text-left">
           {(worldwideDeaths || 6881804).toLocaleString('en-US')} Worldwide Deaths to date{' '}
@@ -637,6 +658,7 @@ const MiddleChartArea = () => {
                 },
                 searchQuery,
                 onSearchQueryChange: setSearchQuery,
+                onShowChart: showChartArea,
                 sortMode,
                 onSortModeChange: setSortMode,
                 sortDirection,
@@ -684,7 +706,8 @@ const MiddleChartArea = () => {
             countries={selectedCountryRows}
             onRemove={handleToggleRegionSelection}
           />
-          <div className="flex w-full flex-wrap gap-x-10 gap-y-1 text-left">
+          <div ref={chartAreaRef} className="flex w-full scroll-mt-3 flex-col gap-4 sm:gap-5">
+          <div className={`w-full flex-wrap gap-x-10 gap-y-1 text-left ${chart ? 'hidden sm:flex' : 'flex'}`}>
             {chart ? null : <RegionBreadcrumb path={path} onOpen={handleOpenPath} />}
             <div className="ty-small hidden text-dark-grey sm:block">Start Date: {timelineStartDate}</div>
             <div className="ty-small hidden text-dark-grey sm:block">Chart Showing Date: {timelineDate}</div>
@@ -697,6 +720,7 @@ const MiddleChartArea = () => {
               isLoading={isSeriesLoading && trendSeries.length === 0}
               error={error || seriesError}
               highlightedCountryName={hoveredCountryName}
+              valuesSlot={valuesSlot}
             />
           ) : level4Name === 'New York City' && level5Name ? (
             <NycZipcodeMap
@@ -738,6 +762,7 @@ const MiddleChartArea = () => {
               timelineDate={mapDisplayDate}
               isLoading={isDayLoading && mapCountries.length === 0}
               isUpdating={isMapSnapshotLoading}
+              valuesSlot={valuesSlot}
               error={error}
               hoveredCountryName={hoveredCountryName}
               onHoverCountryChange={setHoveredCountryName}
@@ -761,6 +786,8 @@ const MiddleChartArea = () => {
             onValueDateChange={handleTimelineDateChange}
             prepareDate={chart ? undefined : prepareMapDate}
           />
+          </div>
+          <div ref={setValuesSlot} className="w-full empty:hidden" />
         </div>
       </div>
     </section>

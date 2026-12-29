@@ -207,7 +207,7 @@ export default function NycZipcodeMap({
 
       <div
         ref={containerRef}
-        className="relative flex h-[380px] w-full items-center justify-center overflow-hidden rounded-[4px] bg-[#dfe7ec] sm:h-[460px]"
+        className="relative flex h-[300px] w-full items-center justify-center overflow-hidden rounded-[4px] bg-[#dfe7ec] sm:h-[460px] [@media(max-height:500px)]:h-[300px]"
         aria-label={`${boroughName} zipcode projection map`}
         onPointerLeave={(event) => {
           // Lifting the finger keeps the value on screen.

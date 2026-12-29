@@ -286,7 +286,7 @@ export default function TimeProgressBar({
 
   return (
     <div
-      className="relative flex w-full flex-col gap-3 rounded-[14px] bg-[var(--color-grey-bg)] px-3 py-3 sm:grid sm:grid-cols-[auto_132px_minmax(0,1fr)_132px] sm:items-center sm:gap-3 sm:px-4"
+      className="timeline-bar relative flex w-full flex-col gap-3 rounded-[14px] bg-[var(--color-grey-bg)] px-3 py-3 sm:grid sm:grid-cols-[auto_132px_minmax(0,1fr)_132px] sm:items-center sm:gap-3 sm:px-4"
       style={{ zIndex: 1 }}
     >
       <div className="flex w-full items-center gap-3 sm:contents">
@@ -372,7 +372,7 @@ export default function TimeProgressBar({
         </div>
       </div>
 
-      <div className="grid w-full grid-cols-2 gap-3 sm:contents">
+      <div className="timeline-dates grid w-full grid-cols-2 gap-3 sm:contents">
         <div className="order-3 flex flex-col gap-1 sm:order-2 sm:block">
           <span className="ty-small shrink-0 text-dark-grey sm:hidden">From:</span>
           <label className="group flex h-10 w-full items-center justify-center rounded-[6px] border border-grey bg-white px-1 transition-colors duration-150 hover:bg-white focus-within:bg-white sm:w-[132px] sm:px-2 sm:shrink-0">

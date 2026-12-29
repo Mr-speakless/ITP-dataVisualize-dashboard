@@ -57,6 +57,8 @@ const countryCodeOverrides = {
   'United Kingdom': 'GB',
   UK: 'GB',
   Iran: 'IR',
+  // Safari calls it "China mainland", so the generated name does not match the data.
+  China: 'CN',
   'Taiwan*': 'TW',
   Taiwan: 'TW',
   'Korea, South': 'KR',

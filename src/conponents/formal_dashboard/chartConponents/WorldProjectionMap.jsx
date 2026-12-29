@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import australiaMapSvg from '../../../assets/AustraliaMap.svg?raw'
 import belgiumMapSvg from '../../../assets/BelgiumProvincesMap.svg?raw'
 import brazilMapSvg from '../../../assets/BrazilMap.svg?raw'
@@ -1226,6 +1227,7 @@ export default function WorldProjectionMap({
   hoveredCountryName = '',
   onHoverCountryChange,
   onToggleCountry,
+  valuesSlot = null,
 }) {
   const containerRef = useRef(null)
   const [localHoveredCountryName, setLocalHoveredCountryName] = useState('')
@@ -1610,10 +1612,6 @@ export default function WorldProjectionMap({
   }
 
   const showValueAt = (event) => {
-    if (isCompactLayout) {
-      return
-    }
-
     const path = event.target.closest?.('path')
 
     if (!path || !containerRef.current?.contains(path)) {
@@ -1669,7 +1667,7 @@ export default function WorldProjectionMap({
             : undefined
         }
         onPointerLeave={(event) => {
-          if (isCompactLayout || event.pointerType === 'touch') {
+          if (event.pointerType === 'touch') {
             return
           }
 
@@ -1719,15 +1717,14 @@ export default function WorldProjectionMap({
           dangerouslySetInnerHTML={{ __html: activeMapSvg }}
         />
 
-        <div className="pointer-events-none absolute bottom-4 left-4 z-10 hidden w-[min(240px,calc(100%-2rem))] rounded-[10px] border border-white/60 bg-[rgba(255,255,255,0.3)] px-3 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] backdrop-blur-[6px] sm:block">
+        <div className="map-legend-over pointer-events-none absolute bottom-4 left-4 z-10 hidden w-[min(240px,calc(100%-2rem))] rounded-[10px] border border-white/60 bg-[rgba(255,255,255,0.3)] px-3 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] backdrop-blur-[6px] sm:block">
           <MapLegend scale={legendScale} className="flex flex-col gap-1.5" />
           <p className="ty-small mt-2 text-dark-grey">
             Colors fit {scaleRegions ? 'the whole period' : 'this date'}
           </p>
         </div>
 
-        {!isCompactLayout &&
-        hoveredCountry &&
+        {hoveredCountry &&
         hoveredPointer &&
         hoveredPointer.mapKey === currentMapKey ? (
           <div
@@ -1761,10 +1758,10 @@ export default function WorldProjectionMap({
 
       <MapLegend
         scale={legendScale}
-        className="flex flex-wrap gap-x-4 gap-y-2 rounded-[10px] border border-grey bg-grey-bg/60 px-3 py-3 sm:hidden"
+        className="map-legend-below flex flex-wrap gap-x-4 gap-y-2 rounded-[10px] border border-grey bg-grey-bg/60 px-3 py-3 sm:hidden"
       />
 
-      {isCompactLayout ? (
+      {isCompactLayout && valuesSlot ? createPortal(
         <div className="flex flex-col gap-2 rounded-[10px] border border-grey bg-white px-3 py-3">
           <div className="flex items-center justify-between gap-2">
             <span className="ty-small text-black">{String(timelineDate ?? '').replace(/-/g, '/')}</span>
@@ -1790,7 +1787,8 @@ export default function WorldProjectionMap({
               Tap a place on the map to select it and see its value.
             </p>
           )}
-        </div>
+        </div>,
+        valuesSlot
       ) : null}
     </div>
   )

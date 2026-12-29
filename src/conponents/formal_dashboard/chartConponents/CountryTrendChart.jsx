@@ -3,6 +3,7 @@ import {
   formatDashboardNumber,
   getTimeModeLabel,
 } from '../worldData.js'
+import { createPortal } from 'react-dom'
 import { useCompactLayout } from '../hooks/useMediaQuery.js'
 
 const gridSegments = 10
@@ -139,6 +140,7 @@ export default function CountryTrendChart({
   isLoading = false,
   error = '',
   highlightedCountryName = '',
+  valuesSlot = null,
 }) {
   const containerRef = useRef(null)
   const [hoveredIndex, setHoveredIndex] = useState(null)
@@ -309,6 +311,38 @@ export default function CountryTrendChart({
       </div>
     )
   }
+
+  // Shown below the timeline, so the chart and the timeline that drives it stay together.
+  const compactValues =
+    hoveredIndex != null ? (
+      <div className="rounded-[12px] border border-grey bg-white px-4 py-4 shadow-[0_8px_16px_rgba(0,0,0,0.08)]">
+        <div className="mb-3 flex items-center justify-between gap-4">
+          <span className="ty-small text-black">{formatHoverDate(hoveredDate)}</span>
+          <span className="ty-small text-dark-grey">
+            {toTitleCase(getTimeModeLabel(displayMode?.timeMode))}
+          </span>
+        </div>
+        <div className="flex flex-col gap-2">
+          {hoveredEntries.map((item) => (
+            <div key={`compact-tooltip-${item.name}`} className="flex items-center gap-3">
+              <span
+                className="h-4 w-4 shrink-0 rounded-full"
+                style={{ backgroundColor: item.color }}
+                aria-hidden="true"
+              />
+              <span className="ty-small min-w-0 flex-1 truncate text-black">{item.name}</span>
+              <span className="ty-small text-black">{formatDashboardNumber(item.value)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    ) : (
+      <div className="rounded-[12px] border border-grey bg-grey-bg px-4 py-3">
+        <p className="ty-small text-dark-grey">
+          Tap on the chart to view values at that date.
+        </p>
+      </div>
+    )
 
   return (
     <div
@@ -565,37 +599,7 @@ export default function CountryTrendChart({
         </div>
       ) : null}
 
-      {isCompactLayout ? (
-        hoveredIndex != null ? (
-          <div className="mt-3 rounded-[12px] border border-grey bg-white px-4 py-4 shadow-[0_8px_16px_rgba(0,0,0,0.08)]">
-            <div className="mb-3 flex items-center justify-between gap-4">
-              <span className="ty-small text-black">{formatHoverDate(hoveredDate)}</span>
-              <span className="ty-small text-dark-grey">
-                {toTitleCase(getTimeModeLabel(displayMode?.timeMode))}
-              </span>
-            </div>
-            <div className="flex flex-col gap-2">
-              {hoveredEntries.map((item) => (
-                <div key={`compact-tooltip-${item.name}`} className="flex items-center gap-3">
-                  <span
-                    className="h-4 w-4 shrink-0 rounded-full"
-                    style={{ backgroundColor: item.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="ty-small min-w-0 flex-1 truncate text-black">{item.name}</span>
-                  <span className="ty-small text-black">{formatDashboardNumber(item.value)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="mt-3 rounded-[12px] border border-grey bg-grey-bg px-4 py-3">
-            <p className="ty-small text-dark-grey">
-              Tap on the chart to view values at that date.
-            </p>
-          </div>
-        )
-      ) : null}
+      {isCompactLayout && valuesSlot ? createPortal(compactValues, valuesSlot) : null}
     </div>
   )
 }

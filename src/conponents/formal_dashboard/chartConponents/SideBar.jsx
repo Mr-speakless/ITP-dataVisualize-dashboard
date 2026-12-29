@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSheetLayout } from '../hooks/useMediaQuery.js'
+import { useSheetKeyboard } from '../hooks/useSheetKeyboard.js'
 import RegionBreadcrumb from './RegionBreadcrumb.jsx'
 import ascendingIcon from '../../../assets/ascendingIcon.svg?raw'
 import descendingIcon from '../../../assets/descendingIcon.svg?raw'
@@ -119,6 +121,7 @@ function DateInput({ value, onChange }) {
 const SideBar = ({
   isOpen,
   onClose,
+  onShowChart,
   mobileLayout,
   selectedDate,
   onDateChange,
@@ -143,9 +146,43 @@ const SideBar = ({
   metric,
   timeMode,
 }) => {
+  const isSheet = useSheetLayout()
+  const sheetRef = useSheetKeyboard(isOpen && isSheet, onShowChart)
+
+  useEffect(() => {
+    if (!isOpen || !isSheet) {
+      return undefined
+    }
+
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [isOpen, isSheet, onClose])
+
   if (!isOpen) {
     return null
   }
+
+  const resetButton = (
+    <button
+      type="button"
+      onClick={onResetSidebar}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[5px] border-2 border-grey bg-white text-[var(--color-medium-grey)] opacity-100 transition-colors duration-150 hover:border-theme hover:text-theme"
+      aria-label="Reset sidebar filters"
+      title="Reset sidebar filters"
+    >
+      <span
+        className={`${iconClassName} h-[18px] w-[18px]`}
+        aria-hidden="true"
+        dangerouslySetInnerHTML={{ __html: resetDataIcon }}
+      />
+    </button>
+  )
 
   const sortDirectionIcon = sortDirection === 'asc' ? ascendingIcon : descendingIcon
   const sortDirectionLabel = sortDirection === 'asc' ? 'Ascending order' : 'Descending order'
@@ -160,7 +197,9 @@ const SideBar = ({
 
   return (
     <aside
-      className="absolute left-[var(--sidebar-mobile-left)] top-[calc(100%+12px)] isolate w-[var(--sidebar-mobile-width)] max-w-[var(--sidebar-mobile-width)] opacity-100 md:left-auto md:right-0 md:w-full md:max-w-[460px]"
+      ref={sheetRef}
+      aria-label={`Choose ${levelNoun}`}
+      className="region-panel absolute left-[var(--sidebar-mobile-left)] top-[calc(100%+12px)] isolate w-[var(--sidebar-mobile-width)] max-w-[var(--sidebar-mobile-width)] opacity-100 md:left-auto md:right-0 md:w-full md:max-w-[460px]"
       style={sidebarStyle}
     >
       <div
@@ -168,25 +207,42 @@ const SideBar = ({
         data-name="RegionSelecting Bar"
         data-node-id="75:446"
       >
-        <div className="flex items-center justify-between gap-3" data-node-id="75:447">
-          <label className="flex min-w-0 items-center gap-2 ty-small text-black" data-node-id="75:448">
-            <span className="shrink-0">On Date:</span>
-            <DateInput value={selectedDate} onChange={onDateChange} />
-          </label>
-          <button
-            type="button"
-            onClick={onClose}
-            className="-m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] text-[var(--color-medium-grey)] opacity-100 transition-colors duration-150 hover:bg-grey-bg hover:text-black"
-            aria-label="Close side bar"
-            data-node-id="75:449"
-          >
-            <span className="ty-small leading-none">x</span>
-          </button>
-        </div>
+        {isSheet ? (
+          <div className="flex items-center gap-3">
+            <RegionBreadcrumb path={path} onOpen={onOpenPath} className="min-w-0 flex-1" />
+            {resetButton}
+            <button
+              type="button"
+              onClick={onClose}
+              className="ty-small h-9 shrink-0 rounded-[5px] bg-theme px-4 text-white"
+            >
+              Done
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-3" data-node-id="75:447">
+              <label className="flex min-w-0 items-center gap-2 ty-small text-black" data-node-id="75:448">
+                <span className="shrink-0">On Date:</span>
+                <DateInput value={selectedDate} onChange={onDateChange} />
+              </label>
+              <button
+                type="button"
+                onClick={onClose}
+                className="-m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] text-[var(--color-medium-grey)] opacity-100 transition-colors duration-150 hover:bg-grey-bg hover:text-black"
+                aria-label="Close side bar"
+                data-node-id="75:449"
+              >
+                <span className="ty-small leading-none">x</span>
+              </button>
+            </div>
 
-        <RegionBreadcrumb path={path} onOpen={onOpenPath} className="border-b border-grey pb-2" />
+            <RegionBreadcrumb path={path} onOpen={onOpenPath} className="border-b border-grey pb-2" />
+          </>
+        )}
 
-        <div className="flex items-center gap-2">
+        <div className={isSheet ? 'flex items-center gap-2' : 'contents'}>
+        <div className={`flex items-center gap-2 ${isSheet ? 'min-w-0 flex-1' : ''}`}>
           <label
             className="flex h-8 min-w-0 flex-1 items-center gap-[10px] rounded-[5px] border-2 border-grey bg-white px-2 py-1 text-[var(--color-medium-grey)] opacity-100 transition-colors duration-150 focus-within:border-theme focus-within:text-theme"
             data-node-id="75:450"
@@ -199,6 +255,9 @@ const SideBar = ({
             />
             <input
               type="search"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
               value={searchQuery}
               onChange={(event) => onSearchQueryChange(event.target.value)}
               placeholder={`Search ${levelNoun}`}
@@ -206,22 +265,10 @@ const SideBar = ({
               className="ty-small w-full bg-transparent text-black outline-none placeholder:text-medium-grey"
             />
           </label>
-          <button
-            type="button"
-            onClick={onResetSidebar}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[5px] border-2 border-grey bg-white text-[var(--color-medium-grey)] opacity-100 transition-colors duration-150 hover:border-theme hover:text-theme"
-            aria-label="Reset sidebar filters"
-            title="Reset sidebar filters"
-          >
-            <span
-              className={`${iconClassName} h-[18px] w-[18px]`}
-              aria-hidden="true"
-              dangerouslySetInnerHTML={{ __html: resetDataIcon }}
-            />
-          </button>
+          {isSheet ? null : resetButton}
         </div>
 
-        <div className="flex items-center gap-2" data-node-id="75:453">
+        <div className={`flex items-center gap-2 ${isSheet ? 'w-[48%] shrink-0' : ''}`} data-node-id="75:453">
           <div
             className="relative flex h-8 min-w-0 flex-1 items-center rounded-[5px] border-2 border-grey bg-white px-2 py-1 text-[var(--color-dark-grey)] opacity-100 transition-colors duration-150 focus-within:border-theme"
             data-node-id="75:454"
@@ -238,8 +285,8 @@ const SideBar = ({
               className="ty-small h-full w-full appearance-none bg-transparent pl-2 pr-7 text-dark-grey outline-none"
               aria-label={`Sort ${levelNoun} by`}
             >
-              <option value="total">Sort by Total</option>
-              <option value="per-100k">Sort by Per 100k</option>
+              <option value="total">{isSheet ? 'Total' : 'Sort by Total'}</option>
+              <option value="per-100k">{isSheet ? 'Per 100k' : 'Sort by Per 100k'}</option>
             </select>
             <span
               className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--color-dark-grey)] opacity-100 [&>svg]:h-full [&>svg]:w-full [&>svg]:stroke-current [&>svg]:fill-none"
@@ -264,8 +311,9 @@ const SideBar = ({
             />
           </button>
         </div>
+        </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1" data-node-id="75:466">
+        <div className="region-panel__bulk flex flex-wrap items-center justify-between gap-x-2 gap-y-1" data-node-id="75:466">
           <button
             type="button"
             onClick={onSelectTopTen}
@@ -292,7 +340,7 @@ const SideBar = ({
           </span>
         </div>
 
-        <div key={path.join('/')} className="min-h-0 flex-1 overflow-y-auto pr-1">
+        <div key={path.join('/')} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
           <div className="flex flex-col gap-1">
             {countries.map((country) => (
               <CountryRow

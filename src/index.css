@@ -131,3 +131,73 @@
     font-size: 16px;
   }
 }
+
+/* Region list on small screens: a panel over the lower half (or the right side in landscape), so every choice can be
+   seen on the chart at once. Same query as useSheetLayout. */
+@media (max-width: 767px), (max-height: 500px) {
+  .region-panel {
+    position: fixed;
+    inset: auto 0 var(--sheet-bottom, 0px);
+    width: auto;
+    max-width: none;
+  }
+
+  .region-panel > div {
+    height: var(--sheet-height, 52dvh);
+    max-height: none;
+    border-width: 1px 0 0;
+    border-radius: 14px 14px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.16);
+  }
+}
+
+/* The keyboard leaves little room, so the results come first while typing. */
+.region-panel[data-typing] .region-panel__bulk {
+  display: none;
+}
+
+/* Safari leaves a strip between the panel and the keyboard. */
+.region-panel[data-typing]::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 200px;
+  background: white;
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  /* The map is too small to carry its legend. */
+  .map-legend-over {
+    display: none;
+  }
+
+  .map-legend-below {
+    display: flex;
+  }
+
+  .region-panel {
+    inset: 0 0 0 auto;
+    width: 46vw;
+  }
+
+  .region-panel > div {
+    height: 100%;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+  }
+
+  .has-region-panel {
+    padding-right: 46vw;
+  }
+
+  /* Half a landscape screen has room for the slider, not for the two date fields beside it. */
+  .has-region-panel .timeline-bar {
+    display: flex;
+    flex-direction: row;
+  }
+
+  .has-region-panel .timeline-dates {
+    display: none;
+  }
+}
