@@ -139,12 +139,10 @@ It currently owns these categories of state:
   - `searchQuery`
   - `sortMode`
   - `sortDirection`
-  - `selectedCountries`
+  - `selectedRegions` (rows of any level, keyed by `seriesKey`; `null` = default top ten)
   - `hoveredCountryName`
 - Drill-down state
-  - `expandedCountryName`
-  - `expandedCountryRows`
-  - `expandedCountryRowsDate`
+  - `path` (names of the opened regions)
 - Cache state
   - `worldSnapshotByDate`
   - `countrySeriesByName`
@@ -194,11 +192,7 @@ The main flow is:
 - Top 10 quick select
 - country selection
 
-Important:
-
-- `MiddleChartArea.jsx` already passes drill-down-related props into `SideBar.jsx`
-- `SideBar.jsx` currently does not consume those props
-- this means drill-down logic exists at the state layer, but the sidebar UI is not fully wired yet
+The sidebar lists one level at a time with a breadcrumb. See ARCHITECTURE.md, section 6.3.
 
 #### `SelectedCountryChips.jsx`
 
@@ -216,7 +210,7 @@ Important:
 
 - uses `world.svg` as the geographic base
 - injects dynamic CSS rules to color countries
-- uses fixed bucket thresholds, not date-specific quantiles
+- takes its colour classes from `mapScale.js` (ARCHITECTURE.md, section 6.4)
 
 Important:
 
@@ -442,13 +436,7 @@ Do not reduce this to `country.name` only when adding features, or parent/child 
 
 ### Subregion Snapshot State
 
-Subregion drill-down is not yet cached as a generalized dictionary. The component only keeps the current expanded region:
-
-- `expandedCountryName`
-- `expandedCountryRows`
-- `expandedCountryRowsDate`
-
-If future work needs frequent expand/collapse or multi-region drill-down, this area can be abstracted further.
+Every JSON file is requested once and kept for the page's lifetime (`pendingFiles` in `worldData.js`). `useNestedRegionLevel` only keeps the open region's rows.
 
 ## Gap Between Current Implementation and Project Guidance
 
@@ -492,7 +480,7 @@ Any change here should be evaluated for side effects on:
 
 ### 2. Dates Are Not Uniform Across Levels
 
-The project already handles this through `resolveNearestAvailableDate()`.
+`fetchRegionRows()` handles this: it uses the last reported date before the requested one, never a later one.
 
 That means:
 
@@ -508,26 +496,6 @@ The project compensates through:
 - alias mappings inside `WorldProjectionMap.jsx`
 
 If a new region fails to map correctly, check normalization and code resolution before blaming the SVG.
-
-### 4. `SideBar.jsx` Has Interface Drift
-
-`MiddleChartArea.jsx` already passes:
-
-- `expandedCountryName`
-- `expandedCountryRows`
-- `expandedCountryRowsDate`
-- `isExpandedCountryRowsLoading`
-- `expandedCountryRowsError`
-- `onToggleCountryExpansion`
-
-But `SideBar.jsx` does not visibly use those fields yet.
-
-That usually means:
-
-- the state layer already anticipates drill-down
-- the UI layer has not caught up yet
-
-If future work involves "expand a country and show states/provinces/child regions", start here.
 
 ## Recommended Modification Strategy for Future Agents
 
@@ -545,10 +513,10 @@ Do not add direct fetching inside `CountryTrendChart.jsx` or `WorldProjectionMap
 
 Check these carefully:
 
-- `selectedCountries`
-- `filteredCountries`
+- `selectedRegions`
+- `listedRegions`
 - `selectedCountryRows`
-- `selectedMapCountries`
+- `selectedNamesOnMap`
 
 The chart and the map do not use exactly the same subsets.
 
@@ -556,11 +524,10 @@ The chart and the map do not use exactly the same subsets.
 
 Check:
 
-- `expandedCountryName`
-- `expandedCountryRows`
-- `resolveNearestAvailableDate()`
+- `path`
+- `useNestedRegionLevel()`
+- `fetchRegionRows()`
 - `seriesKey`
-- `fetchWorldSubregion*()`
 
 ### When Changing the Map
 

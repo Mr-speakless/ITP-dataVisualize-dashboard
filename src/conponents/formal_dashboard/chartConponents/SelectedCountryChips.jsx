@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { getCountryCodeForRegion, getNationalColorForRegion } from '../countryFlags.js'
+import { useState } from 'react'
+import { getCountryCodeForRegion, getRegionColor } from '../countryFlags.js'
 import { useCompactLayout } from '../hooks/useMediaQuery.js'
 
 function hexToRgb(hexColor) {
@@ -48,13 +48,15 @@ function buildCountryAbbreviation(countryName) {
 }
 
 function SelectedCountryChip({
-  countryName,
+  country,
   isCompactLayout,
   isExpanded,
   onExpand,
   onRemove,
 }) {
-  const nationalColor = getNationalColorForRegion(countryName)
+  const countryName = country.name
+  const label = country.label ?? country.name
+  const nationalColor = getRegionColor(country)
   const compactLabel = buildCountryAbbreviation(countryName)
 
   const chipStyle = {
@@ -78,7 +80,7 @@ function SelectedCountryChip({
         type="button"
         onClick={() => {
           if (isCompactLayout) {
-            onExpand(countryName)
+            onExpand()
           }
         }}
         className="flex min-w-0 flex-row items-center gap-1 bg-transparent p-0 text-left"
@@ -90,13 +92,13 @@ function SelectedCountryChip({
           aria-hidden="true"
         />
         <span className="ty-small whitespace-nowrap text-black">
-          {isCompactLayout && !isExpanded ? compactLabel : countryName}
+          {isCompactLayout && !isExpanded ? compactLabel : label}
         </span>
       </button>
 
       <button
         type="button"
-        onClick={() => onRemove(countryName)}
+        onClick={onRemove}
         className={`flex shrink-0 items-center justify-center rounded-full transition-all duration-150 active:bg-[var(--chip-close-active-bg)] active:text-white ${
           isCompactLayout
             ? isExpanded
@@ -104,7 +106,7 @@ function SelectedCountryChip({
               : 'h-0 w-0 overflow-hidden opacity-0'
             : 'ml-0 h-4 w-0 overflow-hidden bg-transparent text-[var(--chip-close-color)] opacity-0 hover:bg-[var(--chip-close-hover-bg)] hover:text-[var(--chip-close-hover-color)] group-hover:ml-1 group-hover:w-4 group-hover:opacity-100 group-focus-within:ml-1 group-focus-within:w-4 group-focus-within:opacity-100'
         }`}
-        aria-label={`Remove ${countryName}`}
+        aria-label={`Remove ${label}`}
       >
         <span className="text-base leading-none">x</span>
       </button>
@@ -114,19 +116,7 @@ function SelectedCountryChip({
 
 const SelectedCountryChips = ({ countries, onRemove }) => {
   const isCompactLayout = useCompactLayout()
-  const [expandedCountryName, setExpandedCountryName] = useState('')
-  const normalizedExpandedCountryName = useMemo(() => {
-    if (!isCompactLayout) {
-      return ''
-    }
-
-    const isExpandedCountryVisible = countries.some(
-      (country) => country.name === expandedCountryName
-    )
-
-    return isExpandedCountryVisible ? expandedCountryName : ''
-  }, [countries, expandedCountryName, isCompactLayout])
-
+  const [expandedKey, setExpandedKey] = useState('')
   if (countries.length === 0) {
     return null
   }
@@ -135,16 +125,16 @@ const SelectedCountryChips = ({ countries, onRemove }) => {
     <div className="flex flex-wrap gap-2 sm:gap-3" aria-label="Selected countries">
       {countries.map((country) => (
         <SelectedCountryChip
-          key={country.name}
-          countryName={country.name}
+          key={country.seriesKey}
+          country={country}
           isCompactLayout={isCompactLayout}
-          isExpanded={normalizedExpandedCountryName === country.name}
-          onExpand={(countryValue) =>
-            setExpandedCountryName((currentCountryName) =>
-              currentCountryName === countryValue ? '' : countryValue
+          isExpanded={isCompactLayout && expandedKey === country.seriesKey}
+          onExpand={() =>
+            setExpandedKey((currentKey) =>
+              currentKey === country.seriesKey ? '' : country.seriesKey
             )
           }
-          onRemove={onRemove}
+          onRemove={() => onRemove(country)}
         />
       ))}
     </div>

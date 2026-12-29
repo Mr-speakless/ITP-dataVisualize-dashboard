@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import RegionBreadcrumb from './RegionBreadcrumb.jsx'
 import ascendingIcon from '../../../assets/ascendingIcon.svg?raw'
 import descendingIcon from '../../../assets/descendingIcon.svg?raw'
 import expendIcon from '../../../assets/ExpendIcon.svg?raw'
@@ -11,213 +12,107 @@ import {
   getMetricLabel,
   getSortValue,
 } from '../worldData.js'
-import { getFlagUrlForRegion, getNationalColorForRegion } from '../countryFlags.js'
+import { getFlagUrlForRegion, getRegionColor } from '../countryFlags.js'
 
 const iconClassName =
   'shrink-0 text-inherit [&>svg]:h-full [&>svg]:w-full [&>svg]:fill-current'
 
-// Deepest nest level that can still be expanded (0 = country ... 3 = NYC
-// borough; level 4 = zipcode is a leaf).
-const MAX_EXPANDABLE_NEST_LEVEL = 3
-
-function getNestIndentStyle(nestLevel) {
-  if (nestLevel <= 0) {
-    return undefined
-  }
-
-  return { paddingLeft: `${1.75 + (nestLevel - 1) * 1.5}rem` }
-}
-
-function CountryRow({
-  country,
-  metric,
-  sortMode,
-  timeMode,
-  isSelected,
-  onToggle,
-  nestLevel = 0,
-  isExpanded = false,
-  onToggleExpand,
-}) {
+// The row selects a region; the arrow at its end opens the level below. They used to share one
+// target, which made it easy to open a region by accident.
+function CountryRow({ country, metric, sortMode, timeMode, isSelected, isTopLevel, onToggle, onOpen, onHover }) {
   const value = getSortValue(country, metric, sortMode, timeMode)
-  const isNested = nestLevel > 0
-  const flagUrl = isNested ? null : getFlagUrlForRegion(country.name)
-  const nationalColor = getNationalColorForRegion(country.name)
+  const flagUrl = isTopLevel ? getFlagUrlForRegion(country.name) : null
+  const nationalColor = getRegionColor(country)
   const [failedFlagUrl, setFailedFlagUrl] = useState('')
   const hasFlagLoadError = Boolean(flagUrl) && failedFlagUrl === flagUrl
-  const selectionIndicatorClassName = isSelected ? '' : 'bg-white'
-  const selectionIndicatorStyle = isSelected ? { backgroundColor: nationalColor } : undefined
-  const isExpandable =
-    Boolean(country.hasSubregions) && nestLevel <= MAX_EXPANDABLE_NEST_LEVEL
+  const hasValue = !country.isBeforeData && (sortMode === 'total' || country.population > 0)
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onToggle(country)}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) {
-          return
-        }
-
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          onToggle(country)
-        }
-      }}
-      className={`grid w-full ${
-        isNested
-          ? 'grid-cols-[20px_minmax(0,1fr)_minmax(96px,auto)]'
-          : 'grid-cols-[20px_30px_minmax(0,1fr)_minmax(96px,auto)]'
-      } items-center gap-2 rounded-[5px] py-1 text-left text-black opacity-100 ${
-        isNested ? 'pr-1' : 'px-1'
-      }`}
-      style={getNestIndentStyle(nestLevel)}
-      aria-pressed={isSelected}
-      aria-label={`${isNested ? 'Region' : 'Country'} ${country.name}`}
+      className="flex w-full items-stretch gap-1"
       data-name="CountryRow"
+      onPointerEnter={() => onHover?.(country.name)}
+      onPointerLeave={() => onHover?.('')}
     >
-      <span
-        className={`h-[18px] w-[18px] rounded-[5px] border border-medium-grey ${selectionIndicatorClassName}`}
-        style={selectionIndicatorStyle}
-        aria-hidden="true"
-      />
-      {!isNested ? (
+      <button
+        type="button"
+        onClick={() => onToggle(country)}
+        className={`grid min-w-0 flex-1 ${
+          isTopLevel
+            ? 'grid-cols-[20px_30px_minmax(0,1fr)_auto]'
+            : 'grid-cols-[20px_minmax(0,1fr)_auto]'
+        } items-center gap-2 rounded-[5px] px-1 py-1 text-left text-black transition-colors duration-150 hover:bg-grey-bg`}
+        aria-pressed={isSelected}
+        aria-label={`Select ${country.name}`}
+      >
         <span
-          className="flex h-[18px] w-[29px] shrink-0 items-center overflow-hidden rounded-[2px] border border-grey bg-grey"
+          className={`h-[18px] w-[18px] rounded-[5px] border border-medium-grey ${isSelected ? '' : 'bg-white'}`}
+          style={isSelected ? { backgroundColor: nationalColor } : undefined}
           aria-hidden="true"
-        >
-          {flagUrl && !hasFlagLoadError ? (
-            <img
-              key={flagUrl}
-              src={flagUrl}
-              alt=""
-              className="h-full w-full object-cover"
-              loading="lazy"
-              decoding="async"
-              onError={() => setFailedFlagUrl(flagUrl ?? '__missing__')}
-            />
-          ) : (
-            <span className="block h-[18px] w-[29px] bg-grey" />
-          )}
-        </span>
-      ) : null}
-      {isExpandable ? (
-        <div className="min-w-0">
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation()
-              onToggleExpand?.(country.name)
-            }}
-            className="flex items-center gap-2 rounded-[4px] px-1 transition-all duration-150 hover:bg-grey-bg hover:shadow-[0_1px_3px_rgba(0,0,0,0.18)]"
-            aria-label={isExpanded ? `Collapse ${country.name}` : `Expand ${country.name}`}
-            aria-expanded={isExpanded}
+        />
+        {isTopLevel ? (
+          <span
+            className="flex h-[18px] w-[29px] shrink-0 items-center overflow-hidden rounded-[2px] border border-grey bg-grey"
+            aria-hidden="true"
           >
-            <span className="ty-small truncate text-black">{country.name}</span>
-            <span
-              className={`flex h-[10px] w-[5px] items-center justify-center text-medium-grey transition-transform duration-150 ${
-                isExpanded ? 'rotate-90' : ''
-              }`}
-              aria-hidden="true"
-            >
-              <span
-                className="h-[10px] w-[5px] [&>svg]:block [&>svg]:h-full [&>svg]:w-full"
-                dangerouslySetInnerHTML={{ __html: toggleIcon }}
+            {flagUrl && !hasFlagLoadError ? (
+              <img
+                key={flagUrl}
+                src={flagUrl}
+                alt=""
+                className="h-full w-full object-cover"
+                loading="lazy"
+                decoding="async"
+                onError={() => setFailedFlagUrl(flagUrl)}
               />
-            </span>
-          </button>
-        </div>
+            ) : null}
+          </span>
+        ) : null}
+        <span className="ty-small min-w-0 truncate text-black" title={country.caption || undefined}>
+          {country.name}
+          {country.caption ? <span className="text-medium-grey"> · {country.caption}</span> : null}
+        </span>
+        <span className="ty-small text-right text-black">
+          {hasValue ? formatDashboardNumber(value) : 'No data'}
+        </span>
+      </button>
+      {country.hasSubregions ? (
+        <button
+          type="button"
+          onClick={() => onOpen(country)}
+          className="flex w-8 shrink-0 items-center justify-center rounded-[5px] text-medium-grey transition-colors duration-150 hover:bg-theme hover:text-white"
+          aria-label={`Open ${country.name}`}
+          title={`Open ${country.name}`}
+        >
+          <span
+            className="h-[10px] w-[5px] rotate-180 [&>svg]:block [&>svg]:h-full [&>svg]:w-full"
+            aria-hidden="true"
+            dangerouslySetInnerHTML={{ __html: toggleIcon }}
+          />
+        </button>
       ) : (
-        <div className="min-w-0 truncate">
-          <span className="ty-small text-black">{country.name}</span>
-          {country.caption ? (
-            <span className="ty-small text-medium-grey"> · {country.caption}</span>
-          ) : null}
-        </div>
+        <span className="w-8 shrink-0" />
       )}
-      <span className="ty-small text-right text-black">{formatDashboardNumber(value)}</span>
     </div>
   )
 }
 
-// Renders the children of an expanded row: `level` is the drill level holding
-// those child rows; `rowsNestLevel` is their indentation depth. Recurses when a
-// child row is itself expanded.
-function DrillLevelBody({
-  level,
-  rowsNestLevel,
-  drillLevels,
-  selectedCountries,
-  onToggleCountry,
-  onToggleExpansion,
-  metric,
-  sortMode,
-  timeMode,
-  selectedDate,
-}) {
-  const rows = Array.isArray(level?.rows) ? level.rows : []
-  const messageIndentStyle = getNestIndentStyle(rowsNestLevel)
+function DateInput({ value, onChange }) {
+  // Half-typed dates stay in the field; only dates that exist in the data are passed on.
+  const [draft, setDraft] = useState({ value, text: value })
+  const text = draft.value === value ? draft.text : value
 
   return (
-    <div className="flex flex-col gap-1">
-      {!level?.isLoading && level?.error && rows.length === 0 ? (
-        <p className="ty-small text-medium-grey" style={messageIndentStyle}>
-          Unable to load regions: {level.error}
-        </p>
-      ) : null}
-
-      {!level?.isLoading && !level?.error && rows.length === 0 ? (
-        <p className="ty-small text-medium-grey" style={messageIndentStyle}>
-          No further region breakdown is available here.
-        </p>
-      ) : null}
-
-      {rows.map((region) => {
-        const childLevel = drillLevels[rowsNestLevel]
-        const isExpanded = Boolean(childLevel && childLevel.name === region.name)
-
-        return (
-          <div
-            key={region.key ?? `${rowsNestLevel}:${region.name}`}
-            className="flex flex-col gap-1"
-          >
-            <CountryRow
-              country={region}
-              metric={metric}
-              sortMode={sortMode}
-              timeMode={timeMode}
-              isSelected={selectedCountries.includes(region.name)}
-              onToggle={onToggleCountry}
-              nestLevel={rowsNestLevel}
-              isExpanded={isExpanded}
-              onToggleExpand={(name) => onToggleExpansion(rowsNestLevel, name)}
-            />
-
-            {isExpanded ? (
-              <DrillLevelBody
-                level={childLevel}
-                rowsNestLevel={rowsNestLevel + 1}
-                drillLevels={drillLevels}
-                selectedCountries={selectedCountries}
-                onToggleCountry={onToggleCountry}
-                onToggleExpansion={onToggleExpansion}
-                metric={metric}
-                sortMode={sortMode}
-                timeMode={timeMode}
-                selectedDate={selectedDate}
-              />
-            ) : null}
-          </div>
-        )
-      })}
-
-      {!level?.error && level?.date && level.date !== selectedDate ? (
-        <p className="ty-small text-medium-grey" style={messageIndentStyle}>
-          Regions shown on nearest available date: {level.date}
-        </p>
-      ) : null}
-    </div>
+    <input
+      type="date"
+      value={text}
+      onChange={(event) => {
+        setDraft({ value, text: event.target.value })
+        onChange(event.target.value)
+      }}
+      onBlur={() => setDraft({ value, text: value })}
+      className="min-w-0 rounded-[4px] border border-grey bg-grey-bg px-2 py-1 text-black outline-none transition-colors duration-150 focus:border-theme"
+    />
   )
 }
 
@@ -234,10 +129,14 @@ const SideBar = ({
   sortDirection,
   onToggleSortDirection,
   countries,
-  selectedCountries,
+  path,
+  onOpenPath,
+  levelNoun,
+  levelMessage,
+  selectedKeys,
   onToggleCountry,
-  drillLevels = [],
-  onToggleExpansion,
+  onHoverCountry,
+  onClearSelection,
   onSelectTopTen,
   isTopTenSelected,
   onResetSidebar,
@@ -272,12 +171,7 @@ const SideBar = ({
         <div className="flex items-center justify-between gap-3" data-node-id="75:447">
           <label className="flex min-w-0 items-center gap-2 ty-small text-black" data-node-id="75:448">
             <span className="shrink-0">On Date:</span>
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(event) => onDateChange(event.target.value)}
-              className="min-w-0 rounded-[4px] border border-grey bg-grey-bg px-2 py-1 text-black outline-none transition-colors duration-150 focus:border-theme"
-            />
+            <DateInput value={selectedDate} onChange={onDateChange} />
           </label>
           <button
             type="button"
@@ -289,6 +183,8 @@ const SideBar = ({
             <span className="ty-small leading-none">x</span>
           </button>
         </div>
+
+        <RegionBreadcrumb path={path} onOpen={onOpenPath} className="border-b border-grey pb-2" />
 
         <div className="flex items-center gap-2">
           <label
@@ -305,8 +201,9 @@ const SideBar = ({
               type="search"
               value={searchQuery}
               onChange={(event) => onSearchQueryChange(event.target.value)}
-              placeholder="Search for a country"
-              className="ty-small w-full bg-transparent text-black outline-none placeholder:text-[#d9d9d9]"
+              placeholder={`Search ${levelNoun}`}
+              aria-label={`Search ${levelNoun}`}
+              className="ty-small w-full bg-transparent text-black outline-none placeholder:text-medium-grey"
             />
           </label>
           <button
@@ -339,7 +236,7 @@ const SideBar = ({
               value={sortMode}
               onChange={(event) => onSortModeChange(event.target.value)}
               className="ty-small h-full w-full appearance-none bg-transparent pl-2 pr-7 text-dark-grey outline-none"
-              aria-label="Sort countries by"
+              aria-label={`Sort ${levelNoun} by`}
             >
               <option value="total">Sort by Total</option>
               <option value="per-100k">Sort by Per 100k</option>
@@ -368,64 +265,53 @@ const SideBar = ({
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-3" data-node-id="75:466">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1" data-node-id="75:466">
           <button
             type="button"
             onClick={onSelectTopTen}
-            className="flex min-w-0 items-center gap-2 rounded-[4px] px-1 py-1 text-black transition-colors duration-150 hover:bg-grey-bg"
+            className="flex shrink-0 items-center gap-2 rounded-[4px] px-1 py-1 text-black transition-colors duration-150 hover:bg-grey-bg"
           >
             <span
-              className={`h-[18px] w-[18px] rounded-[5px] border border-medium-grey ${
+              className={`h-[18px] w-[18px] shrink-0 rounded-[5px] border border-medium-grey ${
                 isTopTenSelected ? 'bg-theme' : 'bg-white'
               }`}
               aria-hidden="true"
             />
             <span className="ty-small whitespace-nowrap">Select Top 10</span>
           </button>
-          <span className="ty-small shrink-0 whitespace-nowrap text-black">
+          <button
+            type="button"
+            onClick={onClearSelection}
+            disabled={selectedKeys.size === 0}
+            className="ty-small mr-auto shrink-0 whitespace-nowrap rounded-[4px] px-1 py-1 text-theme transition-colors duration-150 enabled:hover:bg-grey-bg disabled:text-medium-grey"
+          >
+            Clear all
+          </button>
+          <span className="ty-small ml-auto shrink-0 whitespace-nowrap text-black">
             {getMetricLabel(metric)} {sortLabel}
           </span>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-          <div className="flex flex-col gap-2">
-            {countries.map((country) => {
-              const topLevel = drillLevels[0]
-              const isExpanded = Boolean(topLevel && topLevel.name === country.name)
-
-              return (
-                <div key={country.key ?? country.name} className="flex flex-col gap-1">
-                  <CountryRow
-                    country={country}
-                    metric={metric}
-                    sortMode={sortMode}
-                    timeMode={timeMode}
-                    isSelected={selectedCountries.includes(country.name)}
-                    onToggle={onToggleCountry}
-                    nestLevel={0}
-                    isExpanded={isExpanded}
-                    onToggleExpand={(name) => onToggleExpansion(0, name)}
-                  />
-
-                  {isExpanded ? (
-                    <DrillLevelBody
-                      level={topLevel}
-                      rowsNestLevel={1}
-                      drillLevels={drillLevels}
-                      selectedCountries={selectedCountries}
-                      onToggleCountry={onToggleCountry}
-                      onToggleExpansion={onToggleExpansion}
-                      metric={metric}
-                      sortMode={sortMode}
-                      timeMode={timeMode}
-                      selectedDate={selectedDate}
-                    />
-                  ) : null}
-                </div>
-              )
-            })}
-            {countries.length === 0 ? (
-              <p className="ty-small text-medium-grey">No countries match the current filters.</p>
+        <div key={path.join('/')} className="min-h-0 flex-1 overflow-y-auto pr-1">
+          <div className="flex flex-col gap-1">
+            {countries.map((country) => (
+              <CountryRow
+                key={country.seriesKey}
+                country={country}
+                metric={metric}
+                sortMode={sortMode}
+                timeMode={timeMode}
+                isSelected={selectedKeys.has(country.seriesKey)}
+                isTopLevel={path.length === 0}
+                onToggle={onToggleCountry}
+                onOpen={(region) => onOpenPath([...path, region.name])}
+                onHover={onHoverCountry}
+              />
+            ))}
+            {levelMessage ? (
+              <p className="ty-small text-medium-grey">{levelMessage}</p>
+            ) : countries.length === 0 ? (
+              <p className="ty-small text-medium-grey">No {levelNoun} match the search.</p>
             ) : null}
           </div>
         </div>

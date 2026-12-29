@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import australiaMapSvg from '../../../assets/AustraliaMap.svg?raw'
-import belgiumMapSvg from '../../../assets/BelgiumMap.svg?raw'
+import belgiumMapSvg from '../../../assets/BelgiumProvincesMap.svg?raw'
 import brazilMapSvg from '../../../assets/BrazilMap.svg?raw'
-import canadaMapSvg from '../../../assets/CanadaMap.svg?raw'
+import canadaMapSvg from '../../../assets/CanadaProvincesMap.svg?raw'
 import chileMapSvg from '../../../assets/Chile.svg?raw'
+import chinaMapSvg from '../../../assets/ChinaMap.svg?raw'
 import colombiaMapSvg from '../../../assets/ColombiaMap.svg?raw'
 import denmarkMapSvg from '../../../assets/DenmarkMap.svg?raw'
 import franceMapSvg from '../../../assets/FranceMap.svg?raw'
@@ -22,15 +23,14 @@ import russiaMapSvg from '../../../assets/RussiaMap.svg?raw'
 import spainMapSvg from '../../../assets/SpainMap.svg?raw'
 import swedenMapSvg from '../../../assets/SwedenMap.svg?raw'
 import ukraineMapSvg from '../../../assets/UkraineMap.svg?raw'
-import unitedKingdomMapSvg from '../../../assets/United KingdomMap.svg?raw'
+import unitedKingdomMapSvg from '../../../assets/UnitedKingdomNationsMap.svg?raw'
 import unitedStatesMapSvg from '../../../assets/UnitedStatesMap.svg?raw'
 import worldMapSvg from '../../../assets/world.svg?raw'
-import {
-  formatDashboardNumber,
-  getDisplayValue,
-  getTimeModeLabel,
-} from '../worldData.js'
-import { getCountryCodeForRegion, getNationalColorForRegion } from '../countryFlags.js'
+import { getTimeModeLabel } from '../worldData.js'
+import { buildMapScale, formatRegionValue, getMapValue, noDataFillColor } from '../mapScale.js'
+import MapLegend from './MapLegend.jsx'
+import RegionRanking from './RegionRanking.jsx'
+import { getCountryCodeForRegion, getRegionColor } from '../countryFlags.js'
 import { useCompactLayout } from '../hooks/useMediaQuery.js'
 
 const usaMapRawByModulePath = import.meta.glob('../../../assets/USAmap/*.svg', {
@@ -39,8 +39,6 @@ const usaMapRawByModulePath = import.meta.glob('../../../assets/USAmap/*.svg', {
   query: '?raw',
 })
 
-const heatScaleColors = ['#eaf6fb', '#c4e0ed', '#87bfd4', '#3a88a8', '#0b4662']
-const noDataFillColor = '#dde7ec'
 const mapSvgClassName = 'world-projection-map-svg'
 const fittedSvgByRawMarkup = new Map()
 const stableRegionalFrameByScope = new Map()
@@ -198,6 +196,7 @@ const regionalMapRawByCountryName = Object.freeze({
   Brazil: brazilMapSvg,
   Canada: canadaMapSvg,
   Chile: chileMapSvg,
+  China: chinaMapSvg,
   Colombia: colombiaMapSvg,
   Denmark: denmarkMapSvg,
   France: franceMapSvg,
@@ -508,48 +507,43 @@ const usaStateCodeByRegionName = Object.freeze({
   wyoming: 'wy',
 })
 
-const scalePresetByModeKey = {
-  'cases-to-date-total': {
-    label: 'Cases / To Date / Total',
-    description: 'Cumulative totals use fixed bins so the color scale stays stable across dates.',
-    upperBounds: [100000, 1000000, 10000000, 50000000, 200000000],
+// Outlines whose name is misspelt or suffixed in the map files: name in the data -> name in the file.
+const regionalOutlineNames = {
+  Chile: {
+    Metropolitana: 'Región Metropolitana de Santiago',
+    Aysen: 'Aisén del General Carlos Ibáñez del Campo',
+    Magallanes: 'Magallanes y Antártica Chilena',
   },
-  'deaths-to-date-total': {
-    label: 'Deaths / To Date / Total',
-    description: 'Cumulative deaths use fixed bins so the color scale stays stable across dates.',
-    upperBounds: [1000, 10000, 100000, 500000, 2000000],
-  },
-  'cases-on-day-total': {
-    label: 'Cases / On Day / Total',
-    description: 'Daily totals use fixed bins so short-term comparisons stay consistent.',
-    upperBounds: [100, 1000, 5000, 20000, 100000],
-  },
-  'deaths-on-day-total': {
-    label: 'Deaths / On Day / Total',
-    description: 'Daily deaths use fixed bins so short-term comparisons stay consistent.',
-    upperBounds: [10, 100, 500, 2000, 10000],
-  },
-  'cases-to-date-per-100k': {
-    label: 'Cases / To Date / Per 100k',
-    description: 'Population-adjusted cumulative values use fixed bins across all dates.',
-    upperBounds: [1000, 5000, 10000, 20000, 40000],
-  },
-  'deaths-to-date-per-100k': {
-    label: 'Deaths / To Date / Per 100k',
-    description: 'Population-adjusted cumulative mortality uses fixed bins across all dates.',
-    upperBounds: [10, 50, 100, 250, 500],
-  },
-  'cases-on-day-per-100k': {
-    label: 'Cases / On Day / Per 100k',
-    description: 'Daily population-adjusted cases use fixed bins across all dates.',
-    upperBounds: [1, 5, 10, 25, 50],
-  },
-  'deaths-on-day-per-100k': {
-    label: 'Deaths / On Day / Per 100k',
-    description: 'Daily population-adjusted deaths use fixed bins across all dates.',
-    upperBounds: [0.1, 0.5, 1, 2.5, 5],
+  Colombia: { 'Capital District': 'Distrito Capital de Bogotá' },
+  Sweden: { 'Jamtland Harjedalen': 'Jämtland', Sormland: 'Södermanland', Varmland: 'Värmland' },
+  Ukraine: { 'Kiev Oblast': 'Kyivska' },
+  'United States': {
+    Albemarle: 'Albermarle',
+    Baltimore: 'Baltimore County',
+    Chittenden: 'Chittenden,VT',
+    Desoto: 'De Soto',
+    'Fairbanks North Star': 'Fairbanks North Stark',
+    Gasconade: 'Gasconage',
+    'Grand Traverse': 'Grand Treverse',
+    Grant: 'Grand',
+    Guadalupe: 'Guadelupe',
+    Kingsbury: 'Kingsburg',
+    Kusilvak: 'Wade Hampton',
+    Lake: 'Lake FL',
+    Lyon: 'Lyon NV',
+    McDonough: 'Donough',
+    McKinley: 'McKinely',
+    Mitchell: 'Mitchcell',
+    'Oglala Lakota': 'Shannon',
+    'San Francisco': 'San Franciso',
+    'Southeast Fairbanks': 'SE Fairbanks',
+    'Ste. Genevieve': 'Sainte Genevieve',
+    Summit: 'Summit UT',
+    Worth: 'Worth, NO',
   },
 }
+// Below this share of the population with an outline, a map would say little and a ranking says more.
+const MIN_MATCHED_SHARE = 0.4
 
 const countryCodeByMapName = buildCountryCodeByMapName()
 const normalizedRegionalMapNameAliasesByCountry =
@@ -833,93 +827,6 @@ function buildSelectedNameSet(selectedCountries) {
   return new Set((Array.isArray(selectedCountries) ? selectedCountries : []).filter(Boolean))
 }
 
-function buildDisplayModeKey(displayMode) {
-  return `${displayMode?.metric ?? 'cases'}-${displayMode?.timeMode ?? 'to-date'}-${displayMode?.scale ?? 'total'
-    }`
-}
-
-function formatLegendValue(value, scale) {
-  const normalizedValue = Number.isFinite(value) ? value : 0
-
-  if (scale === 'per-100k') {
-    if (normalizedValue > 0 && normalizedValue < 99) {
-      return new Intl.NumberFormat('en-US', {
-        maximumFractionDigits: 2,
-        minimumFractionDigits: 2,
-      }).format(normalizedValue)
-    }
-
-    return new Intl.NumberFormat('en-US', {
-      maximumFractionDigits: normalizedValue < 1 ? 2 : 1,
-      minimumFractionDigits: normalizedValue < 1 && normalizedValue > 0 ? 2 : 0,
-    }).format(normalizedValue)
-  }
-
-  if (Math.abs(normalizedValue) >= 1000000) {
-    return `${new Intl.NumberFormat('en-US', {
-      maximumFractionDigits: normalizedValue >= 10000000 ? 0 : 1,
-      minimumFractionDigits: 0,
-    }).format(normalizedValue / 1000000)}M`
-  }
-
-  if (Math.abs(normalizedValue) >= 1000) {
-    return `${new Intl.NumberFormat('en-US', {
-      maximumFractionDigits: normalizedValue >= 100000 ? 0 : 1,
-      minimumFractionDigits: 0,
-    }).format(normalizedValue / 1000)}K`
-  }
-
-  if (normalizedValue < 10 && normalizedValue > 0 && !Number.isInteger(normalizedValue)) {
-    return new Intl.NumberFormat('en-US', {
-      maximumFractionDigits: 1,
-      minimumFractionDigits: 1,
-    }).format(normalizedValue)
-  }
-
-  return formatDashboardNumber(normalizedValue)
-}
-
-function buildLegendScale(countries, displayMode) {
-  const modeKey = buildDisplayModeKey(displayMode)
-  const preset = scalePresetByModeKey[modeKey] ?? scalePresetByModeKey['cases-to-date-total']
-  const upperBounds =
-    Array.isArray(preset.upperBounds) && preset.upperBounds.length === heatScaleColors.length
-      ? preset.upperBounds
-      : scalePresetByModeKey['cases-to-date-total'].upperBounds
-
-  const levels = upperBounds.map((upperBound, index) => ({
-    color: heatScaleColors[index],
-    index,
-    upperBound,
-    lowerLabel:
-      index === 0
-        ? '0'
-        : formatLegendValue(upperBounds[index - 1], displayMode?.scale),
-    upperLabel: formatLegendValue(upperBound, displayMode?.scale),
-  }))
-
-  return {
-    preset,
-    levels,
-    getLevelIndex: (value) => {
-      if (!(value > 0)) {
-        return -1
-      }
-
-      const matchedLevelIndex = levels.findIndex((level) => value <= level.upperBound)
-      return matchedLevelIndex === -1 ? levels.length - 1 : matchedLevelIndex
-    },
-  }
-}
-
-function buildLegendBoundaries(levels) {
-  if (!Array.isArray(levels) || levels.length === 0) {
-    return []
-  }
-
-  return [levels[0].lowerLabel, ...levels.map((level) => level.upperLabel)]
-}
-
 function buildWorldCountrySelectors(countryCode, countryName) {
   const selectors = new Set([`path[id="${escapeAttributeValue(countryCode)}"]`])
   const mapName = mapIncludedCountry[countryCode]
@@ -949,10 +856,8 @@ function buildStyledWorldMapSvg(
     const selectors = buildWorldCountrySelectors(countryCode, country.name)
     const isSelected = selectedCountryCodes.has(countryCode)
     const isHovered = hoveredCountryCode === countryCode
-    const value = getDisplayValue(country, displayMode)
-    const levelIndex = legendScale.getLevelIndex(value)
-    const nationalColor = getNationalColorForRegion(country.name)
-    const fillColor = levelIndex === -1 ? noDataFillColor : legendScale.levels[levelIndex].color
+    const nationalColor = getRegionColor(country)
+    const fillColor = legendScale.getColor(getMapValue(country, displayMode))
     const strokeColor = isSelected ? nationalColor : isHovered ? '#111111' : '#aeb8be'
     const strokeWidth = isSelected ? (isHovered ? '2.6' : '2.1') : isHovered ? '1.35' : '0.45'
     const opacity = '1'
@@ -1080,6 +985,14 @@ function resolveRegionalPathEntryForCountry(country, pathLookups, focusedCountry
 
   if (!normalizedCountryName) {
     return null
+  }
+
+  const correctedName = regionalOutlineNames[focusedCountryName]?.[country.name]
+  const correctedEntry = correctedName
+    ? pathLookups.byNormalized.get(normalizeMapLookupName(correctedName))
+    : null
+  if (correctedEntry) {
+    return correctedEntry
   }
 
   const directEntry = pathLookups.byNormalized.get(normalizedCountryName)
@@ -1270,10 +1183,8 @@ function buildStyledRegionalMapSvg(
   regionalCountryBindings.forEach(({ country, selector }) => {
     const isSelected = selectedCountryNames.has(country.name)
     const isHovered = hoveredCountryName === country.name
-    const value = getDisplayValue(country, displayMode)
-    const levelIndex = legendScale.getLevelIndex(value)
-    const nationalColor = getNationalColorForRegion(country.name)
-    const fillColor = levelIndex === -1 ? noDataFillColor : legendScale.levels[levelIndex].color
+    const nationalColor = getRegionColor(country)
+    const fillColor = legendScale.getColor(getMapValue(country, displayMode))
     const strokeColor = isSelected ? nationalColor : isHovered ? '#111111' : '#aeb8be'
     const strokeWidth = isSelected ? (isHovered ? '2.6' : '2.1') : isHovered ? '1.35' : '0.45'
     const opacity = '1'
@@ -1307,6 +1218,7 @@ export default function WorldProjectionMap({
   focusedCountryName = '',
   focusedSubregionName = '',
   displayMode,
+  scaleRegions = null,
   selectedCountries = [],
   timelineDate = '',
   isLoading = false,
@@ -1411,7 +1323,20 @@ export default function WorldProjectionMap({
     () => buildRegionalCountryByPathNormalizedName(regionalCountryBindings),
     [regionalCountryBindings]
   )
-  const hasRegionalMap = hasRegionalMapAsset && regionalCountryBindings.length > 0
+  const countPeople = (regions) => regions.reduce((sum, region) => sum + (region.population ?? 0), 0)
+  const matchedPeople = countPeople(regionalCountryBindings.map((binding) => binding.country))
+  // Counties that have loaded but whose state has no map must not fall back to the map of the states.
+  const lacksSubregionMap =
+    Boolean(focusedSubregionName) && subregionalCountries.length > 0 && !usesUsaSubregionMap
+  const hasRegionalMap =
+    hasRegionalMapAsset &&
+    !lacksSubregionMap &&
+    matchedPeople > countPeople(activeRegionalCountries) * MIN_MATCHED_SHARE
+  const rankedRegions = lacksSubregionMap
+    ? subregionalCountries
+    : focusedCountryName && regionalCountries.length > 0 && !hasRegionalMap
+      ? activeRegionalCountries
+      : null
   const regionalScopeKey = useMemo(
     () =>
       usesUsaSubregionMap
@@ -1434,12 +1359,8 @@ export default function WorldProjectionMap({
     return regionalCountryByNormalizedName.get(normalizedHoveredCountryName)?.name ?? ''
   }, [effectiveHoveredCountryName, hasRegionalMap, regionalCountryByNormalizedName])
   const currentLegendScale = useMemo(
-    () => buildLegendScale(currentFrameCountries, displayMode),
-    [currentFrameCountries, displayMode]
-  )
-  const currentLegendBoundaries = useMemo(
-    () => buildLegendBoundaries(currentLegendScale.levels),
-    [currentLegendScale.levels]
+    () => buildMapScale(scaleRegions ?? currentFrameCountries, displayMode),
+    [currentFrameCountries, displayMode, scaleRegions]
   )
   const hoveredWorldCountryCode = useMemo(() => {
     if (hasRegionalMap || !effectiveHoveredCountryName) {
@@ -1494,7 +1415,6 @@ export default function WorldProjectionMap({
     const stableRegionalFrame = {
       activeRegionalMapLabel,
       countries: activeRegionalCountries,
-      legendBoundaries: currentLegendBoundaries,
       legendScale: currentLegendScale,
       mapSvg: styledRegionalMapSvg,
       regionalCountryByNormalizedName,
@@ -1502,13 +1422,11 @@ export default function WorldProjectionMap({
     }
 
     stableRegionalFrameByScope.set(regionalScopeKey, stableRegionalFrame)
-    stableRegionalFrameByScope.set('__latest__', stableRegionalFrame)
   }
 
   const fallbackRegionalFrame =
     !hasRegionalMap && focusedCountryName
-      ? stableRegionalFrameByScope.get(regionalScopeKey) ??
-        stableRegionalFrameByScope.get('__latest__')
+      ? stableRegionalFrameByScope.get(regionalScopeKey)
       : null
   const rendersRegionalMap = hasRegionalMap || Boolean(fallbackRegionalFrame)
   const activeRegionalDisplayLabel =
@@ -1543,11 +1461,6 @@ export default function WorldProjectionMap({
       ? currentLegendScale
       : fallbackRegionalFrame?.legendScale ?? currentLegendScale
     : currentLegendScale
-  const legendBoundaries = rendersRegionalMap
-    ? hasRegionalMap
-      ? currentLegendBoundaries
-      : fallbackRegionalFrame?.legendBoundaries ?? currentLegendBoundaries
-    : currentLegendBoundaries
   const activeMapSvg = rendersRegionalMap
     ? hasRegionalMap
       ? styledRegionalMapSvg
@@ -1582,9 +1495,10 @@ export default function WorldProjectionMap({
       .map((countryName) => countriesByName.get(countryName))
       .filter(Boolean)
       .map((country) => ({
-        color: getNationalColorForRegion(country.name),
+        color: getRegionColor(country),
         name: country.name,
-        value: getDisplayValue(country, displayMode),
+        value: getMapValue(country, displayMode) ?? -1,
+        text: formatRegionValue(country, displayMode),
       }))
       .sort((left, right) => {
         if (right.value === left.value) {
@@ -1677,6 +1591,21 @@ export default function WorldProjectionMap({
       <div className="flex min-h-[320px] w-full items-center justify-center rounded-[14px] border border-grey bg-grey-bg px-6 text-center">
         <p className="ty-small text-dark-grey">No map snapshot is available for the selected date.</p>
       </div>
+    )
+  }
+
+  if (rankedRegions) {
+    return (
+      <RegionRanking
+        regionName={focusedSubregionName || focusedCountryName}
+        regions={rankedRegions}
+        displayMode={displayMode}
+        scaleRegions={scaleRegions}
+        selectedNames={selectedCountryNames}
+        hoveredName={hoveredCountryName}
+        onHover={onHoverCountryChange}
+        onToggle={onToggleCountry}
+      />
     )
   }
 
@@ -1788,28 +1717,10 @@ export default function WorldProjectionMap({
         />
 
         <div className="pointer-events-none absolute bottom-4 left-4 z-10 hidden w-[min(240px,calc(100%-2rem))] rounded-[10px] border border-white/60 bg-[rgba(255,255,255,0.3)] px-3 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] backdrop-blur-[6px] sm:block">
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-2">
-              <span
-                className="h-3.5 w-3.5 shrink-0 rounded-[3px] border border-black/10"
-                style={{ backgroundColor: noDataFillColor }}
-              />
-              <span className="ty-small text-dark-grey">No data</span>
-            </div>
-            {legendScale.levels.map((level) => (
-              <div key={`legend-level-${level.index}`} className="flex items-center gap-2">
-                <span
-                  className="h-3.5 w-3.5 shrink-0 rounded-[3px] border border-black/10"
-                  style={{ backgroundColor: level.color }}
-                />
-                <span className="ty-small flex items-center text-dark-grey">
-                  <span className="inline-block min-w-[4.5ch] text-left">{level.lowerLabel}</span>
-                  <span className="inline-block min-w-[2.5ch] text-center"> - </span>
-                  <span className="inline-block min-w-[4.5ch] text-left">{level.upperLabel}</span>
-                </span>
-              </div>
-            ))}
-          </div>
+          <MapLegend scale={legendScale} className="flex flex-col gap-1.5" />
+          <p className="ty-small mt-2 text-dark-grey">
+            Colors fit {scaleRegions ? 'the whole period' : 'this date'}
+          </p>
         </div>
 
         {!isCompactLayout &&
@@ -1838,44 +1749,17 @@ export default function WorldProjectionMap({
                 {hoveredCountry.name}
               </span>
               <span className="ty-small shrink-0 text-black">
-                {formatDashboardNumber(getDisplayValue(hoveredCountry, displayMode))}
+                {formatRegionValue(hoveredCountry, displayMode)}
               </span>
             </div>
           </div>
         ) : null}
       </div>
 
-      <div className="flex flex-col gap-2 rounded-[10px] border border-grey bg-grey-bg/60 px-3 py-3 sm:hidden">
-        <div className="w-full overflow-x-auto">
-          <div className="min-w-[290px]">
-            <div className="grid grid-cols-5 overflow-hidden rounded-[8px] border border-black/10">
-              {legendScale.levels.map((level) => (
-                <span
-                  key={`legend-swatch-${level.index}`}
-                  className="h-6 w-full"
-                  style={{ backgroundColor: level.color }}
-                />
-              ))}
-            </div>
-            <div className="mt-2 grid grid-cols-6 text-[0.66rem] text-dark-grey sm:text-[0.78rem]">
-              {legendBoundaries.map((boundaryLabel, index) => (
-                <span
-                  key={`legend-boundary-${index}`}
-                  className={`${
-                    index === 0
-                      ? 'text-left'
-                      : index === legendBoundaries.length - 1
-                        ? 'text-right'
-                        : 'text-center'
-                  }`}
-                >
-                  {boundaryLabel}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
+      <MapLegend
+        scale={legendScale}
+        className="flex flex-wrap gap-x-4 gap-y-2 rounded-[10px] border border-grey bg-grey-bg/60 px-3 py-3 sm:hidden"
+      />
 
       {isCompactLayout ? (
         <div className="flex flex-col gap-2 rounded-[10px] border border-grey bg-white px-3 py-3">
@@ -1894,7 +1778,7 @@ export default function WorldProjectionMap({
                     aria-hidden="true"
                   />
                   <span className="ty-small min-w-0 flex-1 truncate text-black">{item.name}</span>
-                  <span className="ty-small text-black">{formatDashboardNumber(item.value)}</span>
+                  <span className="ty-small text-black">{item.text}</span>
                 </div>
               ))}
             </div>

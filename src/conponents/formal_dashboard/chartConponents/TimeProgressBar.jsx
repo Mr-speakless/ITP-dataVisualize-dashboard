@@ -4,6 +4,9 @@ import playButtonIcon from '../../../assets/playButton.svg'
 import virusIcon from '../../../assets/VirusIcon.svg'
 
 const playbackFrames = 240
+const playbackFrameMs = 48
+// Dates requested ahead of the one on screen.
+const playbackPreload = 6
 const handleSize = 40
 const handleInset = handleSize / 2
 function clamp(value, min, max) {
@@ -61,6 +64,8 @@ export default function TimeProgressBar({
   onStartDateChange,
   onEndDateChange,
   onValueDateChange,
+  // Resolves once the data of a date is loaded; playback waits for it instead of skipping frames.
+  prepareDate,
 }) {
   const trackRef = useRef(null)
   const [isDragging, setIsDragging] = useState(false)
@@ -68,6 +73,7 @@ export default function TimeProgressBar({
   const [isHandleHovered, setIsHandleHovered] = useState(false)
   const [startDateInput, setStartDateInput] = useState(startDate)
   const [endDateInput, setEndDateInput] = useState(endDate)
+  const playbackRef = useRef({ prepareDate, valueDate })
 
   const boundedDates = useMemo(
     () =>
@@ -124,23 +130,53 @@ export default function TimeProgressBar({
   }, [onValueDateChange, safeValueDate, valueDate])
 
   useEffect(() => {
+    playbackRef.current = { prepareDate, valueDate: safeValueDate }
+  })
+
+  useEffect(() => {
     if (!isPlaying || boundedDates.length === 0) {
-      return
+      return undefined
     }
 
-    let nextIndex = Math.max(boundedDates.indexOf(safeValueDate), 0)
+    let isActive = true
     const lastIndex = boundedDates.length - 1
-    const intervalId = window.setInterval(() => {
-      nextIndex = Math.min(nextIndex + playbackStep, lastIndex)
-      onValueDateChange?.(boundedDates[nextIndex])
+    const prepare = (index) =>
+      index <= lastIndex ? playbackRef.current.prepareDate?.(boundedDates[index]) : undefined
 
-      if (nextIndex >= lastIndex) {
-        setIsPlaying(false)
+    async function play() {
+      let index = Math.max(boundedDates.indexOf(playbackRef.current.valueDate), 0)
+
+      while (isActive && index < lastIndex) {
+        index = Math.min(index + playbackStep, lastIndex)
+
+        for (let ahead = 1; ahead <= playbackPreload; ahead += 1) {
+          prepare(index + ahead * playbackStep)?.catch(() => {})
+        }
+
+        await Promise.all([
+          prepare(index),
+          new Promise((resolve) => setTimeout(resolve, playbackFrameMs)),
+        ])
+
+        if (isActive) {
+          onValueDateChange?.(boundedDates[index])
+        }
       }
-    }, 48)
+    }
 
-    return () => window.clearInterval(intervalId)
-  }, [boundedDates, isPlaying, onValueDateChange, playbackStep, safeValueDate])
+    // A date that cannot be loaded stops the playback on the last one that could.
+    play()
+      .catch(() => {})
+      .finally(() => {
+        if (isActive) {
+          setIsPlaying(false)
+        }
+      })
+
+    return () => {
+      isActive = false
+    }
+  }, [boundedDates, isPlaying, onValueDateChange, playbackStep])
 
   useEffect(() => {
     if (!isDragging) {
@@ -197,10 +233,10 @@ export default function TimeProgressBar({
       return
     }
 
-    setIsPlaying(false)
-
+    // At the end of the range, play again from the start.
     if (!safeValueDate || safeValueDate === boundedDates[boundedDates.length - 1]) {
-      return
+      playbackRef.current.valueDate = boundedDates[0]
+      onValueDateChange?.(boundedDates[0])
     }
 
     setIsPlaying(true)

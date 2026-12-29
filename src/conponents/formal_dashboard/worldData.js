@@ -19,53 +19,55 @@ function buildWorldBaseUrl(relativePath = worldDataPath) {
   return `${normalizedDataPrefix}/${normalizedRelativePath}`
 }
 
-function delayWithSignal(ms, signal) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'))
-      return
-    }
-
-    const onAbort = () => {
-      clearTimeout(timeoutId)
-      reject(new DOMException('Aborted', 'AbortError'))
-    }
-
-    const timeoutId = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort)
-      resolve()
-    }, ms)
-
-    signal?.addEventListener('abort', onAbort, { once: true })
-  })
-}
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function isRetryableStatus(status) {
   return status === 429 || (status >= 500 && status <= 599)
 }
 
+// The files never change while the page is open, so each one is requested once. An aborted caller
+// stops waiting, but the request itself finishes and stays available: aborting it used to starve
+// the map during playback, where the date moves on faster than a file can load.
+const pendingFiles = new Map()
+
 async function fetchWorldJson(path, signal, relativePath = worldDataPath) {
   const url = `${buildWorldBaseUrl(relativePath)}/${path}`
+
+  if (!pendingFiles.has(url)) {
+    const request = requestJson(url)
+    pendingFiles.set(url, request)
+    request.catch(() => pendingFiles.delete(url))
+  }
+
+  const [result] = await Promise.allSettled([pendingFiles.get(url)])
+
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError')
+  }
+
+  if (result.status === 'rejected') {
+    throw result.reason
+  }
+
+  return result.value
+}
+
+async function requestJson(url) {
   let lastError
 
   for (let attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt += 1) {
     let response
 
     try {
-      response = await fetch(url, { signal })
+      response = await fetch(url)
     } catch (error) {
-      // A caller-triggered abort must surface immediately, never be retried.
-      if (error?.name === 'AbortError') {
-        throw error
-      }
-
       lastError = error
 
       if (attempt === MAX_FETCH_ATTEMPTS) {
         throw error
       }
 
-      await delayWithSignal(RETRY_BASE_DELAY_MS * attempt, signal)
+      await delay(RETRY_BASE_DELAY_MS * attempt)
       continue
     }
 
@@ -83,7 +85,7 @@ async function fetchWorldJson(path, signal, relativePath = worldDataPath) {
     }
 
     lastError = statusError
-    await delayWithSignal(RETRY_BASE_DELAY_MS * attempt, signal)
+    await delay(RETRY_BASE_DELAY_MS * attempt)
   }
 
   throw lastError
@@ -309,6 +311,7 @@ export function buildAggregateRegionRow(childRows, options = {}) {
     seriesPathHierarchy,
     isSubregion: seriesPathHierarchy.length > 0,
     hasSubregions,
+    isBeforeData: rows.length > 0 && rows.every((row) => row.isBeforeData),
     seriesKey,
     population,
     totals: { cases: totalCases, deaths: totalDeaths },
@@ -403,6 +406,51 @@ export function buildWorldCountryRows(meta, dayItems, context = '') {
       },
     }
   })
+}
+
+/**
+ * Rows of a level on a date, or on the last reported date before it. Before the first report the
+ * rows are returned without values (`isBeforeData`), so the list and the map stay in place.
+ */
+export async function fetchRegionRows(hierarchy, date, signal) {
+  const meta = await fetchWorldNestedMeta(hierarchy, signal)
+  const dates = Array.isArray(meta?.c_dates) ? meta.c_dates : []
+  const firstDate = dates[0] ?? ''
+
+  if (!firstDate) {
+    return { date: '', firstDate, rows: [] }
+  }
+
+  const isBeforeData = date < firstDate
+  const nearestDate = isBeforeData
+    ? firstDate
+    : dates.includes(date)
+      ? date
+      : dates.filter((candidate) => candidate <= date).at(-1)
+  const snapshot = await fetchWorldNestedDaySnapshot(hierarchy, nearestDate, signal)
+  const rows = buildWorldCountryRows(meta, snapshot, {
+    parentRegionName: hierarchy[hierarchy.length - 1] ?? '',
+    regionLevel: hierarchy.length + 1,
+    seriesPathHierarchy: hierarchy,
+  })
+
+  return {
+    date: nearestDate,
+    firstDate,
+    rows: isBeforeData ? rows.map(withoutValues) : rows,
+  }
+}
+
+function withoutValues(row) {
+  const empty = { cases: 0, deaths: 0 }
+  return {
+    ...row,
+    isBeforeData: true,
+    totals: empty,
+    daily: empty,
+    per100kTotals: empty,
+    per100kDaily: empty,
+  }
 }
 
 export function buildTrendDateRange(meta, endDate, startDate) {

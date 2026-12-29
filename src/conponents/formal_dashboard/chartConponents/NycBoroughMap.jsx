@@ -1,51 +1,15 @@
 import { useMemo, useRef, useState } from 'react'
 import nycBoroughsMapSvg from '../../../assets/NycBoroughsMap.svg?raw'
 import {
-  formatDashboardNumber,
-  getDisplayValue,
   getMetricLabel,
   getScaleLabel,
   getTimeModeLabel,
 } from '../worldData.js'
+import { buildMapScale, formatRegionValue, getMapValue, noDataFillColor } from '../mapScale.js'
+import MapLegend from './MapLegend.jsx'
 import { useCompactLayout } from '../hooks/useMediaQuery.js'
 
-// Same 5-stop ramp the world projection map uses, kept local so this component
-// stays self-contained (WorldProjectionMap does not export it).
-const heatScaleColors = ['#eaf6fb', '#c4e0ed', '#87bfd4', '#3a88a8', '#0b4662']
-const noDataFillColor = '#dde7ec'
 const BOROUGH_IDS = ['Bronx', 'Brooklyn', 'Manhattan', 'Queens', 'Staten Island']
-
-function buildValueScale(regions, displayMode) {
-  const values = regions
-    .map((region) => getDisplayValue(region, displayMode))
-    .filter((value) => Number.isFinite(value) && value > 0)
-
-  if (values.length === 0) {
-    return { min: 0, max: 0, colorFor: () => noDataFillColor }
-  }
-
-  const min = Math.min(...values)
-  const max = Math.max(...values)
-
-  const colorFor = (value) => {
-    if (!Number.isFinite(value) || value <= 0) {
-      return noDataFillColor
-    }
-
-    if (max === min) {
-      return heatScaleColors[heatScaleColors.length - 1]
-    }
-
-    const ratio = (value - min) / (max - min)
-    const index = Math.min(
-      heatScaleColors.length - 1,
-      Math.round(ratio * (heatScaleColors.length - 1))
-    )
-    return heatScaleColors[index]
-  }
-
-  return { min, max, colorFor }
-}
 
 function styleBoroughPaths(rawSvg, { regionByName, scale, selectedNames, hoveredName }) {
   let styledSvg = rawSvg.replace(
@@ -55,8 +19,8 @@ function styleBoroughPaths(rawSvg, { regionByName, scale, selectedNames, hovered
 
   BOROUGH_IDS.forEach((boroughName) => {
     const region = regionByName.get(boroughName)
-    const value = region ? getDisplayValue(region, scale.displayMode) : null
-    const fill = region ? scale.colorFor(value) : noDataFillColor
+    const value = region ? getMapValue(region, scale.displayMode) : null
+    const fill = region ? scale.getColor(value) : noDataFillColor
     const isSelected = selectedNames.has(boroughName)
     const isHovered = hoveredName === boroughName
     const stroke = isSelected ? '#0b2f3f' : '#ffffff'
@@ -78,6 +42,7 @@ function styleBoroughPaths(rawSvg, { regionByName, scale, selectedNames, hovered
 }
 
 export default function NycBoroughMap({
+  scaleRegions = null,
   regions = [],
   displayMode,
   selectedCountries = [],
@@ -100,9 +65,9 @@ export default function NycBoroughMap({
   }, [regions])
 
   const scale = useMemo(() => {
-    const base = buildValueScale(regions, displayMode)
+    const base = buildMapScale(scaleRegions ?? regions, displayMode)
     return { ...base, displayMode }
-  }, [regions, displayMode])
+  }, [regions, scaleRegions, displayMode])
 
   const selectedNames = useMemo(() => new Set(selectedCountries), [selectedCountries])
 
@@ -213,7 +178,7 @@ export default function NycBoroughMap({
           >
             <div className="ty-small font-medium">{hoveredRegion.name}</div>
             <div className="ty-small">
-              {formatDashboardNumber(getDisplayValue(hoveredRegion, displayMode))}{' '}
+              {formatRegionValue(hoveredRegion, displayMode)}{' '}
               {getScaleLabel(displayMode.scale) === 'Per 100k'
                 ? getMetricLabel(displayMode.metric) + ' / 100k'
                 : getMetricLabel(displayMode.metric)}
@@ -222,28 +187,7 @@ export default function NycBoroughMap({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex items-center gap-2">
-          <span className="ty-small text-dark-grey">
-            {formatDashboardNumber(scale.min)}
-          </span>
-          <span className="flex h-3 overflow-hidden rounded-[2px]">
-            {heatScaleColors.map((color) => (
-              <span key={color} className="h-3 w-6" style={{ backgroundColor: color }} />
-            ))}
-          </span>
-          <span className="ty-small text-dark-grey">
-            {formatDashboardNumber(scale.max)}
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span
-            className="h-3 w-4 rounded-[2px] border border-grey"
-            style={{ backgroundColor: noDataFillColor }}
-          />
-          <span className="ty-small text-dark-grey">No data</span>
-        </div>
-      </div>
+      <MapLegend scale={scale} className="flex flex-wrap items-center gap-x-4 gap-y-2" />
     </div>
   )
 }

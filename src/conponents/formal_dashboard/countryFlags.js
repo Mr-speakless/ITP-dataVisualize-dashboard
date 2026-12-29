@@ -356,3 +356,12 @@ export function getNationalColorForRegion(regionName) {
   return nationalColorHexByCode[countryCode] ?? getFallbackNationalColor(countryCode)
 }
 
+/**
+ * Colour of a row from the region data. Countries keep their national colour; places below them
+ * take one from their full path, so regions that share a name stay distinguishable.
+ */
+export function getRegionColor(region) {
+  return region.isSubregion
+    ? getFallbackNationalColor(region.seriesKey)
+    : getNationalColorForRegion(region.name)
+}

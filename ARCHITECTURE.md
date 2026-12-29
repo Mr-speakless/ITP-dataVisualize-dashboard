@@ -45,15 +45,23 @@ src/
       countryFlags.js              # Country code/flag/color mapping
       hooks/
         useMediaQuery.js           # Shared media query hooks
+        useNestedRegionLevel.js    # Rows of one drill level; live New York City row
+        usePeriodRows.js           # Sampled rows that fix the map colours during playback
+      mapScale.js                  # Colour classes shared by all maps
       chartConponents/
         ViewSwitcher.jsx
         ChartViewToggle.jsx
         DataFilterBar.jsx
         SideBar.jsx
+        RegionBreadcrumb.jsx       # World / United States / ... (map header and sidebar)
         SelectedCountryChips.jsx
         TimeProgressBar.jsx
         CountryTrendChart.jsx
         WorldProjectionMap.jsx
+        NycBoroughMap.jsx
+        NycZipcodeMap.jsx
+        MapLegend.jsx
+        RegionRanking.jsx          # Bars for countries without matching outlines
 ```
 
 ## 4. Data Model & API Contract
@@ -113,8 +121,8 @@ Main responsibilities:
   - `sortMode`, `sortDirection`, `searchQuery`
   - `selectedDate`, `timelineStartDate`, `timelineDate`
 - Selection/drill state:
-  - `selectedCountries`
-  - `expandedCountryName`, `expandedSubregionName`
+  - `selectedRegions`: selected rows of any level, identified by `seriesKey`; `null` means the default top ten countries
+  - `path`: names of the opened regions; `[]` is the world
 - Caches:
   - `worldSnapshotByDate`
   - `countrySeriesByName`
@@ -125,7 +133,7 @@ Main responsibilities:
 1. Load `meta` once on mount.
 2. Load world day snapshot for `selectedDate`.
 3. In map mode, prefetch timeline snapshots for `timelineDate` when needed.
-4. When a country/subregion is expanded, load nested meta + nearest-date snapshot.
+4. When a region is opened, load its meta + the snapshot of the date, or of the last reported date before it. Before the first report the rows have no values (`isBeforeData`).
 5. When selected rows require trend data, load and cache missing series.
 6. Derived data (`useMemo`) drives chart/map rendering.
 
@@ -146,7 +154,20 @@ This keeps sidebar values and ordering consistent with the selected temporal mod
 - Map pointer hover drives internal hover + tooltip.
 - Selection updates propagate to both chart series and map coloring.
 
-## 6.3 Responsive strategy
+## 6.3 Region filter
+
+- The sidebar shows one level at a time. A row selects a region; the arrow at its end opens the level below; the breadcrumb leads back up.
+- Opening a level never changes the selection. Regions from different levels can be compared.
+- Search, sorting and "Select Top 10" apply to the open level. Top 10 replaces the selection; pressed again, it removes those ten.
+- Regions with the same name show their parent and are coloured by their full path (`getRegionColor`).
+
+## 6.4 Map colours
+
+`mapScale.js` fits up to five classes of the original blues to the regions on the map: rounded quantiles, with fewer classes and closer tones when the values are close. Zero and "no data" are separate. Once the timeline moves, the classes are fitted to the whole period (`usePeriodRows`) so colours stay comparable; the legend says which one applies.
+
+The maps of China, Canada, Belgium and the United Kingdom are drawn from Natural Earth (public domain) by `scripts/build-country-maps.mjs`, divided the way the data is. France reports its mainland as one row, and Denmark and New Zealand list only overseas territories, so these three show `RegionRanking` instead of a map. Misspelt outline names are corrected in `regionalOutlineNames`.
+
+## 6.5 Responsive strategy
 
 A shared hook (`hooks/useMediaQuery.js`) provides `useCompactLayout()` and replaces duplicated `matchMedia` logic across chart/map/chips.
 

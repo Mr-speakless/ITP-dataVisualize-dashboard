@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { getNationalColorForRegion } from './countryFlags.js'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { getRegionColor } from './countryFlags.js'
 import ChartViewToggle from './chartConponents/ChartViewToggle.jsx'
 import CountryTrendChart from './chartConponents/CountryTrendChart.jsx'
 import DataFilterBar from './chartConponents/DataFilterBar.jsx'
@@ -9,12 +9,15 @@ import ViewSwitcher from './chartConponents/ViewSwitcher.jsx'
 import WorldProjectionMap from './chartConponents/WorldProjectionMap.jsx'
 import NycBoroughMap from './chartConponents/NycBoroughMap.jsx'
 import NycZipcodeMap from './chartConponents/NycZipcodeMap.jsx'
+import RegionBreadcrumb from './chartConponents/RegionBreadcrumb.jsx'
 import { useNestedRegionLevel, useNycCityRow } from './hooks/useNestedRegionLevel.js'
+import { usePeriodRows } from './hooks/usePeriodRows.js'
 import {
   DEFAULT_WORLD_DATE,
   buildCountryTrendSeriesPoints,
   buildTrendDateRange,
   buildWorldCountryRows,
+  fetchRegionRows,
   fetchWorldNestedSeries,
   fetchWorldRegionSeries,
   fetchWorldDaySnapshot,
@@ -34,6 +37,17 @@ const initialSortMode = 'total'
 const initialSortDirection = 'desc'
 
 const EMPTY_ROWS = []
+const PATH_SEPARATOR = '::'
+
+function getLevelNoun(path) {
+  if (path.length === 0) {
+    return 'countries'
+  }
+
+  return path[0] === 'United States'
+    ? ['states', 'counties', 'boroughs', 'zip codes'][path.length - 1]
+    : 'regions'
+}
 
 function sortCountries(countries, metric, timeMode, sortMode, sortDirection) {
   return [...countries].sort((left, right) => {
@@ -52,46 +66,8 @@ function sortCountries(countries, metric, timeMode, sortMode, sortDirection) {
   })
 }
 
-function toggleCountrySelection(selectedCountries, countryName) {
-  if (selectedCountries.includes(countryName)) {
-    return selectedCountries.filter((name) => name !== countryName)
-  }
-
-  return [...selectedCountries, countryName]
-}
-
-function getTopTenCountryNames(countries) {
-  return countries.slice(0, 10).map((country) => country.name)
-}
-
 function getEarliestAvailableWorldDate(meta) {
   return meta?.c_dates?.[0] ?? DEFAULT_WORLD_DATE
-}
-
-// While the user is drilled into a country, selection is confined to what is
-// currently on screen: the country, every expanded region on the path, and the
-// rows of the deepest expanded level. `levels[i]` is `{ name, rows }` for drill
-// level i (0 = the expanded country and its subregion rows).
-function buildDrillSelectionScope(levels) {
-  const topName = levels[0]?.name
-
-  if (!topName) {
-    return null
-  }
-
-  const scope = new Set([topName])
-  let deepestExpandedIndex = 0
-
-  levels.forEach((level, index) => {
-    if (level.name) {
-      scope.add(level.name)
-      deepestExpandedIndex = index
-    }
-  })
-
-  ;(levels[deepestExpandedIndex]?.rows ?? []).forEach((region) => scope.add(region.name))
-
-  return scope
 }
 
 const MiddleChartArea = () => {
@@ -107,11 +83,14 @@ const MiddleChartArea = () => {
   const [searchQuery, setSearchQuery] = useState('')
   const [sortMode, setSortMode] = useState(initialSortMode)
   const [sortDirection, setSortDirection] = useState(initialSortDirection)
-  const [selectedCountries, setSelectedCountries] = useState([])
-  const [level2Name, setLevel2Name] = useState('')
-  const [level3Name, setLevel3Name] = useState('')
-  const [level4Name, setLevel4Name] = useState('')
-  const [level5Name, setLevel5Name] = useState('')
+  // Selected rows from any level. `null` keeps the default, the ten countries with the most cases.
+  // Rows are stored rather than names: many counties share a name, and a selection has to survive
+  // while its level is closed.
+  const [selectedRegions, setSelectedRegions] = useState(null)
+  // Names of the opened regions, e.g. ['United States', 'New York', 'New York City', 'Queens'].
+  const [path, setPath] = useState([])
+  // Once the timeline has been moved, the map colours are fitted to the whole period.
+  const [isPeriodScale, setIsPeriodScale] = useState(false)
   const [hoveredCountryName, setHoveredCountryName] = useState('')
   const [countrySeriesByName, setCountrySeriesByName] = useState({})
   const [worldSnapshotByDate, setWorldSnapshotByDate] = useState({})
@@ -128,55 +107,38 @@ const MiddleChartArea = () => {
     [chart, selectedDate, timelineDate]
   )
 
+  const [level2Name = '', level3Name = '', level4Name = '', level5Name = ''] = path
+
   // JHU stopped emitting the "New York City" county row in 2020, so synthesise
   // a live one from the NYC warehouse and splice it into the New York counties.
   const nycCityRow = useNycCityRow({
     enabled: level2Name === 'United States' && level3Name === 'New York',
     snapshotDate: regionalSnapshotDate,
   })
-  const level3ExtraRows = useMemo(
-    () => (nycCityRow ? [nycCityRow] : EMPTY_ROWS),
-    [nycCityRow]
-  )
 
   // Level 2..5 of the region drill-down. Each level loads the children of its
   // own `name` (a row shown one level up); its ancestors form `ancestorPath`.
   const level2 = useNestedRegionLevel({
     name: level2Name,
-    setName: setLevel2Name,
-    ancestorPath: '',
-    parentRows: countries,
     snapshotDate: regionalSnapshotDate,
-    enabled: true,
   })
   const level3 = useNestedRegionLevel({
     name: level3Name,
-    setName: setLevel3Name,
     ancestorPath: level2Name,
-    parentRows: level2.rows,
     snapshotDate: regionalSnapshotDate,
-    enabled: Boolean(level2Name),
-    extraRows: level3ExtraRows,
+    extraRow: nycCityRow,
   })
   const level4 = useNestedRegionLevel({
     name: level4Name,
-    setName: setLevel4Name,
-    ancestorPath: [level2Name, level3Name].filter(Boolean).join('::'),
-    parentRows: level3.rows,
+    ancestorPath: path.slice(0, 2).join(PATH_SEPARATOR),
     snapshotDate: regionalSnapshotDate,
-    enabled: Boolean(level2Name && level3Name),
   })
   const level5 = useNestedRegionLevel({
     name: level5Name,
-    setName: setLevel5Name,
-    ancestorPath: [level2Name, level3Name, level4Name].filter(Boolean).join('::'),
-    parentRows: level4.rows,
+    ancestorPath: path.slice(0, 3).join(PATH_SEPARATOR),
     snapshotDate: regionalSnapshotDate,
-    enabled: Boolean(level2Name && level3Name && level4Name),
   })
-  // Rebuilt every render (each hook returns a fresh object); only read
-  // synchronously in event handlers and reset, so identity churn is harmless.
-  const drillLevels = [level2, level3, level4, level5]
+  const openLevel = [level2, level3, level4, level5][path.length - 1] ?? null
 
   useEffect(() => {
     const controller = new AbortController()
@@ -246,7 +208,9 @@ const MiddleChartArea = () => {
           setCountries([])
         }
       } finally {
-        setIsDayLoading(false)
+        if (!controller.signal.aborted) {
+          setIsDayLoading(false)
+        }
       }
     }
 
@@ -370,300 +334,124 @@ const MiddleChartArea = () => {
     })
   }, [meta, selectedDate, timelineStartDate])
 
-  const sortedCountries = useMemo(
-    () => sortCountries(countries, displayMode.metric, displayMode.timeMode, sortMode, sortDirection),
-    [countries, displayMode.metric, displayMode.timeMode, sortMode, sortDirection]
-  )
-
-  const filteredCountries = useMemo(() => {
+  const levelRows = openLevel ? openLevel.rows : countries
+  const listedRegions = useMemo(() => {
     const normalizedSearch = searchQuery.trim().toLowerCase()
-
-    if (!normalizedSearch) {
-      return sortedCountries
-    }
-
-    return sortedCountries.filter((country) =>
-      country.name.toLowerCase().includes(normalizedSearch)
+    const sortedRows = sortCountries(
+      levelRows,
+      displayMode.metric,
+      displayMode.timeMode,
+      sortMode,
+      sortDirection
     )
-  }, [searchQuery, sortedCountries])
 
-  const sortedLevel2Rows = useMemo(
-    () =>
-      sortCountries(
-        level2.rows,
-        displayMode.metric,
-        displayMode.timeMode,
-        sortMode,
-        sortDirection
-      ),
-    [displayMode.metric, displayMode.timeMode, level2.rows, sortMode, sortDirection]
+    return normalizedSearch
+      ? sortedRows.filter((region) =>
+          `${region.name} ${region.caption ?? ''}`.toLowerCase().includes(normalizedSearch)
+        )
+      : sortedRows
+  }, [displayMode.metric, displayMode.timeMode, levelRows, searchQuery, sortDirection, sortMode])
+  const topTenRegions = listedRegions.slice(0, 10)
+
+  const defaultRegions = useMemo(
+    () => sortCountries(countries, 'cases', 'to-date', 'total', 'desc').slice(0, 10),
+    [countries]
   )
-
-  const sortedLevel3Rows = useMemo(
-    () =>
-      sortCountries(
-        level3.rows,
-        displayMode.metric,
-        displayMode.timeMode,
-        sortMode,
-        sortDirection
-      ),
-    [displayMode.metric, displayMode.timeMode, level3.rows, sortMode, sortDirection]
+  const currentSelection = selectedRegions ?? defaultRegions
+  const selectedKeys = useMemo(
+    () => new Set(currentSelection.map((region) => region.seriesKey)),
+    [currentSelection]
   )
-
-  const sortedLevel4Rows = useMemo(
-    () =>
-      sortCountries(
-        level4.rows,
-        displayMode.metric,
-        displayMode.timeMode,
-        sortMode,
-        sortDirection
-      ),
-    [displayMode.metric, displayMode.timeMode, level4.rows, sortMode, sortDirection]
-  )
-
-  const sortedLevel5Rows = useMemo(
-    () =>
-      sortCountries(
-        level5.rows,
-        displayMode.metric,
-        displayMode.timeMode,
-        sortMode,
-        sortDirection
-      ),
-    [displayMode.metric, displayMode.timeMode, level5.rows, sortMode, sortDirection]
-  )
-
-  const sortedDrillRows = useMemo(
-    () => [sortedLevel2Rows, sortedLevel3Rows, sortedLevel4Rows, sortedLevel5Rows],
-    [sortedLevel2Rows, sortedLevel3Rows, sortedLevel4Rows, sortedLevel5Rows]
-  )
-
-  const drillScopeLevels = useMemo(
-    () => [
-      { name: level2.name, rows: sortedLevel2Rows },
-      { name: level3.name, rows: sortedLevel3Rows },
-      { name: level4.name, rows: sortedLevel4Rows },
-      { name: level5.name, rows: sortedLevel5Rows },
-    ],
-    [
-      level2.name,
-      level3.name,
-      level4.name,
-      level5.name,
-      sortedLevel2Rows,
-      sortedLevel3Rows,
-      sortedLevel4Rows,
-      sortedLevel5Rows,
-    ]
-  )
-
-  const sidebarDrillLevels = useMemo(
-    () => [
-      { name: level2.name, rows: sortedLevel2Rows, date: level2.date, isLoading: level2.isLoading, error: level2.error },
-      { name: level3.name, rows: sortedLevel3Rows, date: level3.date, isLoading: level3.isLoading, error: level3.error },
-      { name: level4.name, rows: sortedLevel4Rows, date: level4.date, isLoading: level4.isLoading, error: level4.error },
-      { name: level5.name, rows: sortedLevel5Rows, date: level5.date, isLoading: level5.isLoading, error: level5.error },
-    ],
-    [
-      level2.name, level2.date, level2.isLoading, level2.error,
-      level3.name, level3.date, level3.isLoading, level3.error,
-      level4.name, level4.date, level4.isLoading, level4.error,
-      level5.name, level5.date, level5.isLoading, level5.error,
-      sortedLevel2Rows,
-      sortedLevel3Rows,
-      sortedLevel4Rows,
-      sortedLevel5Rows,
-    ]
-  )
-
-  const filteredTopTenCountryNames = useMemo(
-    () => getTopTenCountryNames(filteredCountries),
-    [filteredCountries]
-  )
-
   const isTopTenSelected =
-    filteredTopTenCountryNames.length > 0 &&
-    filteredTopTenCountryNames.every((countryName) =>
-      selectedCountries.includes(countryName)
-    )
+    topTenRegions.length > 0 &&
+    topTenRegions.every((region) => selectedKeys.has(region.seriesKey))
+  // The maps show one level, so they only need the names selected on that level.
+  const openPathKey = path.join(PATH_SEPARATOR)
+  const selectedNamesOnMap = useMemo(
+    () =>
+      currentSelection
+        .filter((region) => region.seriesPathHierarchy.join(PATH_SEPARATOR) === openPathKey)
+        .map((region) => region.name),
+    [currentSelection, openPathKey]
+  )
+  // Regions of the same name (Queens the county and Queens the borough) also show where they are.
+  const selectedCountryRows = useMemo(
+    () =>
+      currentSelection.map((region) => {
+        const isAmbiguous =
+          currentSelection.filter((candidate) => candidate.name === region.name).length > 1
 
-  useEffect(() => {
-    if (countries.length === 0) {
-      setSelectedCountries([])
-      return
-    }
-
-    setSelectedCountries((currentSelection) => {
-      if (level2.name) {
-        const drillSelectionScope = buildDrillSelectionScope(drillScopeLevels)
-        const availableDrillSelection = currentSelection.filter((name) =>
-          drillSelectionScope?.has(name)
-        )
-
-        if (availableDrillSelection.length > 0) {
-          return availableDrillSelection
+        return {
+          ...region,
+          label:
+            isAmbiguous && region.parentRegionName
+              ? `${region.name}, ${region.parentRegionName}`
+              : region.name,
         }
+      }),
+    [currentSelection]
+  )
 
-        return [level2.name]
-      }
-
-      const topLevelCountryNames = new Set(countries.map((country) => country.name))
-      const availableTopLevelSelection = currentSelection.filter((name) =>
-        topLevelCountryNames.has(name)
-      )
-
-      if (availableTopLevelSelection.length > 0) {
-        return availableTopLevelSelection
-      }
-
-      return sortCountries(
-        countries,
-        displayMode.metric,
-        displayMode.timeMode,
-        sortMode,
-        sortDirection
-      )
-        .slice(0, 10)
-        .map((country) => country.name)
-    })
-  }, [
-    countries,
-    displayMode.metric,
-    displayMode.timeMode,
-    drillScopeLevels,
-    level2.name,
-    sortMode,
-    sortDirection,
-  ])
-
-  const selectedCountryRows = useMemo(() => {
-    const rowsByName = new Map(countries.map((country) => [country.name, country]))
-
-    sortedDrillRows.forEach((levelRows) => {
-      levelRows.forEach((region) => rowsByName.set(region.name, region))
-    })
-
-    return selectedCountries
-      .map((countryName) => rowsByName.get(countryName))
-      .filter(Boolean)
-  }, [countries, selectedCountries, sortedDrillRows])
-
-  const countryRowsByName = useMemo(() => {
-    const rowsByName = new Map()
-    countries.forEach((country) => rowsByName.set(country.name, country))
-    sortedDrillRows.forEach((levelRows) => {
-      levelRows.forEach((region) => rowsByName.set(region.name, region))
-    })
-    return rowsByName
-  }, [countries, sortedDrillRows])
-
-  const handleToggleRegionSelection = (regionInput) => {
-    setSelectedCountries((currentSelection) => {
-      const regionName = typeof regionInput === 'string' ? regionInput : regionInput?.name
-
-      if (!regionName) {
-        return currentSelection
-      }
-
-      const regionRow =
-        typeof regionInput === 'object' && regionInput
-          ? regionInput
-          : countryRowsByName.get(regionName)
-
-      if (level2.name) {
-        const allowedNames = buildDrillSelectionScope(drillScopeLevels)
-
-        if (!allowedNames?.has(regionName)) {
-          return currentSelection
-        }
-      }
-
-      const isSelecting = !currentSelection.includes(regionName)
-      let nextSelection = toggleCountrySelection(currentSelection, regionName)
-
-      // Selecting a nested region drops selected siblings of its ancestors so
-      // the chart stays on one path (e.g. picking a county clears other states).
-      const regionLevelNumber = Number(regionRow?.regionLevel)
-
-      if (isSelecting && regionLevelNumber >= 3) {
-        const ancestorNames = new Set(regionRow?.seriesPathHierarchy ?? [])
-        const ownLevelIndex = regionLevelNumber - 2
-        // NYC boroughs share names with JHU counties (Queens, Bronx, ...). A
-        // name that also appears at the selected row's own level is ambiguous,
-        // so never treat it as a shallower sibling to drop.
-        const ownLevelNames = new Set(
-          (sortedDrillRows[ownLevelIndex] ?? []).map((region) => region.name)
-        )
-        const shallowerRowNames = new Set()
-
-        sortedDrillRows.forEach((levelRows, index) => {
-          if (index < ownLevelIndex) {
-            levelRows.forEach((region) => {
-              if (!ownLevelNames.has(region.name)) {
-                shallowerRowNames.add(region.name)
-              }
-            })
-          }
-        })
-
-        nextSelection = nextSelection.filter(
-          (name) => !shallowerRowNames.has(name) || ancestorNames.has(name)
-        )
-      }
-
-      return nextSelection
-    })
-  }
-
-  const handleToggleExpansion = (levelIndex, regionName) => {
-    const targetLevel = drillLevels[levelIndex]
-
-    if (!targetLevel) {
-      return
-    }
-
-    const nextName = targetLevel.name === regionName ? '' : regionName
-
-    targetLevel.setName(nextName)
-
-    for (let deeperIndex = levelIndex + 1; deeperIndex < drillLevels.length; deeperIndex += 1) {
-      drillLevels[deeperIndex].reset()
-    }
-
-    if (nextName) {
-      const ancestorNames = drillLevels
-        .slice(0, levelIndex)
-        .map((level) => level.name)
-        .filter(Boolean)
-
-      setSelectedCountries([...ancestorNames, nextName])
-      return
-    }
-
-    if (levelIndex === 0) {
-      const countryNames = new Set(countries.map((country) => country.name))
-      setSelectedCountries((currentSelection) =>
-        currentSelection.filter((name) => countryNames.has(name))
-      )
-      return
-    }
-
-    const survivorNames = new Set()
-
-    drillLevels.slice(0, levelIndex).forEach((level, index) => {
-      if (level.name) {
-        survivorNames.add(level.name)
-      }
-
-      sortedDrillRows[index].forEach((region) => survivorNames.add(region.name))
-    })
-
-    setSelectedCountries((currentSelection) =>
-      currentSelection.filter((name) => survivorNames.has(name))
+  const handleToggleRegionSelection = (region) => {
+    setSelectedRegions(
+      selectedKeys.has(region.seriesKey)
+        ? currentSelection.filter((selected) => selected.seriesKey !== region.seriesKey)
+        : [...currentSelection, region]
     )
   }
+
+  // At the end of the timeline, a new view starts with colours fitted to the date on screen.
+  const restartScale = () => {
+    if (timelineDate === selectedDate) {
+      setIsPeriodScale(false)
+    }
+  }
+
+  const handleOpenPath = (nextPath) => {
+    setPath(nextPath)
+    setSearchQuery('')
+    setHoveredCountryName('')
+    restartScale()
+  }
+
+  const handleTimelineDateChange = useCallback(
+    (nextDate) => {
+      setTimelineDate(nextDate)
+
+      if (nextDate !== selectedDate) {
+        setIsPeriodScale(true)
+      }
+    },
+    [selectedDate]
+  )
+
+  const periodRows = usePeriodRows({
+    hierarchy: path,
+    startDate: timelineStartDate,
+    endDate: selectedDate,
+    enabled: !chart && isPeriodScale,
+  })
+
+  // Playback waits for every file the open map needs.
+  const prepareMapDate = useCallback(
+    (date) => Promise.all(path.reduce(
+      (requests, _name, index) => [...requests, fetchRegionRows(path.slice(0, index + 1), date)],
+      [fetchWorldDaySnapshot(date)]
+    )),
+    [path]
+  )
+
+  const levelMessage = !openLevel
+    ? ''
+    : openLevel.error
+      ? `Unable to load regions: ${openLevel.error}`
+      : openLevel.isLoading
+        ? 'Loading regions...'
+        : openLevel.rows.length === 0
+          ? 'No further region breakdown is available here.'
+          : openLevel.date > regionalSnapshotDate
+            ? `The data for ${openLevel.name} starts on ${openLevel.firstDate}.`
+            : ''
 
   const requestedMapCountries = useMemo(() => {
     if (timelineDate === selectedDate && loadedSelectedDate === selectedDate) {
@@ -777,7 +565,9 @@ const MiddleChartArea = () => {
           )
         }
       } finally {
-        setIsSeriesLoading(false)
+        if (!controller.signal.aborted) {
+          setIsSeriesLoading(false)
+        }
       }
     }
 
@@ -802,8 +592,8 @@ const MiddleChartArea = () => {
           }
 
           return {
-            color: getNationalColorForRegion(country.name),
-            name: country.name,
+            color: getRegionColor(country),
+            name: country.label,
             points: buildCountryTrendSeriesPoints(country, rawSeries, displayMode, trendDates),
           }
         })
@@ -811,11 +601,14 @@ const MiddleChartArea = () => {
     [countrySeriesByName, displayMode, selectedCountryRows, trendDates]
   )
 
+  const worldwideDeaths = countries.reduce((sum, country) => sum + country.totals.deaths, 0)
+
   return (
     <section className="w-full bg-white py-6 sm:py-10">
       <div className="mx-auto flex w-full max-w-[1240px] flex-col items-start gap-5 px-4 sm:gap-6 sm:px-5">
         <div className="ty-h2 w-full text-left">
-          6,881,804 Worldwide Deaths to date 2023-03-09 - Uncover the Trends
+          {(worldwideDeaths || 6881804).toLocaleString('en-US')} Worldwide Deaths to date{' '}
+          {loadedSelectedDate || DEFAULT_WORLD_DATE} - Uncover the Trends
         </div>
         <ChartViewToggle value={chart} onChange={setChart} />
 
@@ -824,14 +617,24 @@ const MiddleChartArea = () => {
             ref={controlsRowRef}
             className="grid w-full grid-cols-4 items-center gap-2 md:flex md:flex-row md:items-center md:justify-between"
           >
-            <ViewSwitcher value={displayMode} onChange={setDisplayMode} />
+            <ViewSwitcher
+              value={displayMode}
+              onChange={(nextMode) => {
+                setDisplayMode(nextMode)
+                restartScale()
+              }}
+            />
             <DataFilterBar
               isSidebarOpen={isSidebarOpen}
               onToggleSidebar={setIsSidebarOpen}
               sidebarAnchorRef={controlsRowRef}
               sidebarProps={{
                 selectedDate,
-                onDateChange: setSelectedDate,
+                onDateChange: (nextDate) => {
+                  if (isDateAvailable(meta, nextDate)) {
+                    setSelectedDate(nextDate)
+                  }
+                },
                 searchQuery,
                 onSearchQueryChange: setSearchQuery,
                 sortMode,
@@ -841,26 +644,25 @@ const MiddleChartArea = () => {
                   setSortDirection((currentDirection) =>
                     currentDirection === 'asc' ? 'desc' : 'asc'
                   ),
-                countries: filteredCountries,
-                selectedCountries,
+                countries: listedRegions,
+                path,
+                onOpenPath: handleOpenPath,
+                levelNoun: getLevelNoun(path),
+                levelMessage,
+                selectedKeys,
                 onToggleCountry: handleToggleRegionSelection,
-                drillLevels: sidebarDrillLevels,
-                onToggleExpansion: handleToggleExpansion,
+                onHoverCountry: setHoveredCountryName,
+                onClearSelection: () => setSelectedRegions([]),
+                // Picks the first ten of the open level; pressed again, it removes them.
                 onSelectTopTen: () =>
-                  setSelectedCountries((currentSelection) => {
-                    if (
-                      filteredTopTenCountryNames.length > 0 &&
-                      filteredTopTenCountryNames.every((countryName) =>
-                        currentSelection.includes(countryName)
-                      )
-                    ) {
-                      return currentSelection.filter(
-                        (countryName) => !filteredTopTenCountryNames.includes(countryName)
-                      )
-                    }
-
-                    return filteredTopTenCountryNames
-                  }),
+                  setSelectedRegions(
+                    isTopTenSelected
+                      ? currentSelection.filter(
+                          (region) =>
+                            !topTenRegions.some((top) => top.seriesKey === region.seriesKey)
+                        )
+                      : topTenRegions
+                  ),
                 isTopTenSelected,
                 onResetSidebar: () => {
                   setSearchQuery('')
@@ -869,18 +671,9 @@ const MiddleChartArea = () => {
                   setSelectedDate(getFallbackWorldDate(meta))
                   setTimelineStartDate(getEarliestAvailableWorldDate(meta))
                   setTimelineDate(getFallbackWorldDate(meta))
-                  drillLevels.forEach((level) => level.reset())
-                  setSelectedCountries(
-                    getTopTenCountryNames(
-                      sortCountries(
-                        countries,
-                        displayMode.metric,
-                        displayMode.timeMode,
-                        initialSortMode,
-                        initialSortDirection
-                      )
-                    )
-                  )
+                  setPath([])
+                  setSelectedRegions(null)
+                  setIsPeriodScale(false)
                 },
                 metric: displayMode.metric,
                 timeMode: displayMode.timeMode,
@@ -889,33 +682,31 @@ const MiddleChartArea = () => {
           </div>
           <SelectedCountryChips
             countries={selectedCountryRows}
-            onRemove={(countryName) =>
-              setSelectedCountries((currentSelection) =>
-                currentSelection.filter((name) => name !== countryName)
-              )
-            }
+            onRemove={handleToggleRegionSelection}
           />
-          <div className="hidden w-full text-left sm:flex sm:flex-row sm:gap-10">
-            <div className="ty-small text-dark-grey">Start Date: {timelineStartDate}</div>
-            <div className="ty-small text-dark-grey">Chart Showing Date: {timelineDate}</div>
+          <div className="flex w-full flex-wrap gap-x-10 gap-y-1 text-left">
+            {chart ? null : <RegionBreadcrumb path={path} onOpen={handleOpenPath} />}
+            <div className="ty-small hidden text-dark-grey sm:block">Start Date: {timelineStartDate}</div>
+            <div className="ty-small hidden text-dark-grey sm:block">Chart Showing Date: {timelineDate}</div>
           </div>
           {chart ? (
             <CountryTrendChart
               series={trendSeries}
               dates={trendDates}
               displayMode={displayMode}
-              isLoading={isSeriesLoading}
+              isLoading={isSeriesLoading && trendSeries.length === 0}
               error={error || seriesError}
               highlightedCountryName={hoveredCountryName}
             />
           ) : level4Name === 'New York City' && level5Name ? (
             <NycZipcodeMap
-              regions={sortedLevel5Rows}
+              regions={level5.rows}
               boroughName={level5Name}
               displayMode={displayMode}
-              selectedCountries={selectedCountries}
+              scaleRegions={periodRows}
+              selectedCountries={selectedNamesOnMap}
               timelineDate={mapDisplayDate}
-              isLoading={level5.isLoading && sortedLevel5Rows.length === 0}
+              isLoading={level5.isLoading && level5.rows.length === 0}
               error={level5.error}
               hoveredCountryName={hoveredCountryName}
               onHoverCountryChange={setHoveredCountryName}
@@ -923,11 +714,12 @@ const MiddleChartArea = () => {
             />
           ) : level4Name === 'New York City' ? (
             <NycBoroughMap
-              regions={sortedLevel4Rows}
+              regions={level4.rows}
               displayMode={displayMode}
-              selectedCountries={selectedCountries}
+              scaleRegions={periodRows}
+              selectedCountries={selectedNamesOnMap}
               timelineDate={mapDisplayDate}
-              isLoading={level4.isLoading && sortedLevel4Rows.length === 0}
+              isLoading={level4.isLoading && level4.rows.length === 0}
               error={level4.error}
               hoveredCountryName={hoveredCountryName}
               onHoverCountryChange={setHoveredCountryName}
@@ -936,12 +728,13 @@ const MiddleChartArea = () => {
           ) : (
             <WorldProjectionMap
               countries={mapCountries}
-              regionalCountries={sortedLevel2Rows}
-              subregionalCountries={sortedLevel3Rows}
+              regionalCountries={level2.rows}
+              subregionalCountries={level3.rows}
               focusedCountryName={level2.name}
               focusedSubregionName={level3.name}
               displayMode={displayMode}
-              selectedCountries={selectedCountries}
+              scaleRegions={periodRows}
+              selectedCountries={selectedNamesOnMap}
               timelineDate={mapDisplayDate}
               isLoading={isDayLoading && mapCountries.length === 0}
               isUpdating={isMapSnapshotLoading}
@@ -965,7 +758,8 @@ const MiddleChartArea = () => {
             valueDate={timelineDate}
             onStartDateChange={setTimelineStartDate}
             onEndDateChange={setSelectedDate}
-            onValueDateChange={setTimelineDate}
+            onValueDateChange={handleTimelineDateChange}
+            prepareDate={chart ? undefined : prepareMapDate}
           />
         </div>
       </div>
