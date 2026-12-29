@@ -297,7 +297,10 @@ function normalizeCountryName(name) {
 const regionDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' })
 
 const generatedCountryNameToCode = supportedCountryCodes.reduce((accumulator, code) => {
-  if (code.includes('-')) {
+  // Retired codes share the current country's name (YU is displayed as Serbia), so only RS may claim it.
+  const isRetired = !code.includes('-') && new Intl.Locale(`und-${code}`).region !== code
+
+  if (code.includes('-') || isRetired) {
     return accumulator
   }
 
