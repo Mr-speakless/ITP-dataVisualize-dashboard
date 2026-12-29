@@ -1609,6 +1609,50 @@ export default function WorldProjectionMap({
     )
   }
 
+  const showValueAt = (event) => {
+    if (isCompactLayout) {
+      return
+    }
+
+    const path = event.target.closest?.('path')
+
+    if (!path || !containerRef.current?.contains(path)) {
+      setLocalHoveredCountryName('')
+      setHoveredPointer(null)
+      onHoverCountryChange?.('')
+      return
+    }
+
+    const hoveredRegion = rendersRegionalMap
+      ? resolveRegionalCountryFromElement(
+          path,
+          displayedRegionalCountryByPathNormalizedName,
+          displayedRegionalCountryByNormalizedName
+        )
+      : (() => {
+          const countryCode = resolveWorldMapCodeFromElement(path, worldCountryByCode)
+          return countryCode ? worldCountryByCode[countryCode] : null
+        })()
+
+    if (!hoveredRegion) {
+      setLocalHoveredCountryName('')
+      setHoveredPointer(null)
+      onHoverCountryChange?.('')
+      return
+    }
+
+    const bounds = containerRef.current.getBoundingClientRect()
+    setLocalHoveredCountryName(hoveredRegion.name)
+
+    setHoveredPointer({
+      x: event.clientX - bounds.left,
+      y: event.clientY - bounds.top,
+      containerWidth: bounds.width,
+      mapKey: currentMapKey,
+    })
+    onHoverCountryChange?.(hoveredRegion.name)
+  }
+
   return (
     <div className="flex w-full flex-col gap-3">
       <div
@@ -1624,8 +1668,8 @@ export default function WorldProjectionMap({
             ? { height: `${mapViewportSize.height}px` }
             : undefined
         }
-        onPointerLeave={() => {
-          if (isCompactLayout) {
+        onPointerLeave={(event) => {
+          if (isCompactLayout || event.pointerType === 'touch') {
             return
           }
 
@@ -1633,49 +1677,8 @@ export default function WorldProjectionMap({
           setHoveredPointer(null)
           onHoverCountryChange?.('')
         }}
-        onPointerMove={(event) => {
-          if (isCompactLayout) {
-            return
-          }
-
-          const path = event.target.closest?.('path')
-
-          if (!path || !containerRef.current?.contains(path)) {
-            setLocalHoveredCountryName('')
-            setHoveredPointer(null)
-            onHoverCountryChange?.('')
-            return
-          }
-
-          const hoveredRegion = rendersRegionalMap
-            ? resolveRegionalCountryFromElement(
-                path,
-                displayedRegionalCountryByPathNormalizedName,
-                displayedRegionalCountryByNormalizedName
-              )
-            : (() => {
-                const countryCode = resolveWorldMapCodeFromElement(path, worldCountryByCode)
-                return countryCode ? worldCountryByCode[countryCode] : null
-              })()
-
-          if (!hoveredRegion) {
-            setLocalHoveredCountryName('')
-            setHoveredPointer(null)
-            onHoverCountryChange?.('')
-            return
-          }
-
-          const bounds = containerRef.current.getBoundingClientRect()
-          setLocalHoveredCountryName(hoveredRegion.name)
-
-          setHoveredPointer({
-            x: event.clientX - bounds.left,
-            y: event.clientY - bounds.top,
-            containerWidth: bounds.width,
-            mapKey: currentMapKey,
-          })
-          onHoverCountryChange?.(hoveredRegion.name)
-        }}
+        onPointerDown={showValueAt}
+        onPointerMove={showValueAt}
         onClick={(event) => {
           const path = event.target.closest?.('path')
 
@@ -1784,7 +1787,7 @@ export default function WorldProjectionMap({
             </div>
           ) : (
             <p className="ty-small text-dark-grey">
-              Select countries to view the current map slice values.
+              Tap a place on the map to select it and see its value.
             </p>
           )}
         </div>

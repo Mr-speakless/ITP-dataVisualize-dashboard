@@ -102,7 +102,7 @@ function SelectedCountryChip({
         className={`flex shrink-0 items-center justify-center rounded-full transition-all duration-150 active:bg-[var(--chip-close-active-bg)] active:text-white ${
           isCompactLayout
             ? isExpanded
-              ? 'ml-1 h-4 w-4 bg-transparent text-[var(--chip-close-color)] hover:bg-[var(--chip-close-hover-bg)] hover:text-[var(--chip-close-hover-color)]'
+              ? '-my-1 -mr-1 h-6 w-6 bg-transparent text-[var(--chip-close-color)] hover:bg-[var(--chip-close-hover-bg)] hover:text-[var(--chip-close-hover-color)]'
               : 'h-0 w-0 overflow-hidden opacity-0'
             : 'ml-0 h-4 w-0 overflow-hidden bg-transparent text-[var(--chip-close-color)] opacity-0 hover:bg-[var(--chip-close-hover-bg)] hover:text-[var(--chip-close-hover-color)] group-hover:ml-1 group-hover:w-4 group-hover:opacity-100 group-focus-within:ml-1 group-focus-within:w-4 group-focus-within:opacity-100'
         }`}

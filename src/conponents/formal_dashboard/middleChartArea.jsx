@@ -615,7 +615,7 @@ const MiddleChartArea = () => {
         <div className="flex w-full max-w-[1200px] flex-col gap-4 rounded-xl p-4 shadow-[0_0_8px_0_rgba(0,0,0,0.15)] sm:gap-5 sm:p-5">
           <div
             ref={controlsRowRef}
-            className="grid w-full grid-cols-4 items-center gap-2 md:flex md:flex-row md:items-center md:justify-between"
+            className="grid w-full grid-cols-4 items-center gap-2 md:flex md:flex-row md:flex-wrap md:items-center md:justify-between"
           >
             <ViewSwitcher
               value={displayMode}

@@ -68,7 +68,7 @@ function CountryRow({ country, metric, sortMode, timeMode, isSelected, isTopLeve
             ) : null}
           </span>
         ) : null}
-        <span className="ty-small min-w-0 truncate text-black" title={country.caption || undefined}>
+        <span className="ty-small min-w-0 break-words text-black sm:truncate" title={country.caption || undefined}>
           {country.name}
           {country.caption ? <span className="text-medium-grey"> · {country.caption}</span> : null}
         </span>
@@ -164,7 +164,7 @@ const SideBar = ({
       style={sidebarStyle}
     >
       <div
-        className="flex max-h-[min(70vh,560px)] flex-col gap-3 overflow-hidden rounded-[4px] border border-grey bg-white px-4 py-3 text-black opacity-100 shadow-[0_0_4px_0_rgba(0,0,0,0.25)]"
+        className="flex max-h-[min(max(70vh,440px),560px)] flex-col gap-3 overflow-hidden rounded-[4px] border border-grey bg-white px-4 py-3 text-black opacity-100 shadow-[0_0_4px_0_rgba(0,0,0,0.25)]"
         data-name="RegionSelecting Bar"
         data-node-id="75:446"
       >
@@ -176,7 +176,7 @@ const SideBar = ({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-[var(--color-medium-grey)] opacity-100 transition-colors duration-150 hover:bg-grey-bg hover:text-black"
+            className="-m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] text-[var(--color-medium-grey)] opacity-100 transition-colors duration-150 hover:bg-grey-bg hover:text-black"
             aria-label="Close side bar"
             data-node-id="75:449"
           >

@@ -7,7 +7,6 @@ import {
 } from '../worldData.js'
 import { buildMapScale, formatRegionValue, getMapValue, noDataFillColor } from '../mapScale.js'
 import MapLegend from './MapLegend.jsx'
-import { useCompactLayout } from '../hooks/useMediaQuery.js'
 
 const BOROUGH_IDS = ['Bronx', 'Brooklyn', 'Manhattan', 'Queens', 'Staten Island']
 
@@ -56,7 +55,6 @@ export default function NycBoroughMap({
 }) {
   const containerRef = useRef(null)
   const [hoveredPointer, setHoveredPointer] = useState(null)
-  const isCompactLayout = useCompactLayout()
 
   const regionByName = useMemo(() => {
     const map = new Map()
@@ -92,6 +90,24 @@ export default function NycBoroughMap({
     }
 
     return path.getAttribute('id') ?? ''
+  }
+
+  const showValueAt = (event) => {
+    const boroughName = resolveBoroughFromEvent(event)
+    const bounds = containerRef.current?.getBoundingClientRect()
+
+    if (!boroughName || !bounds) {
+      setHoveredPointer(null)
+      onHoverCountryChange?.('')
+      return
+    }
+
+    const edge = Math.min(110, bounds.width / 2)
+    setHoveredPointer({
+      x: Math.min(Math.max(event.clientX - bounds.left, edge), bounds.width - edge),
+      y: Math.max(event.clientY - bounds.top, 64),
+    })
+    onHoverCountryChange?.(boroughName)
   }
 
   if (error) {
@@ -133,30 +149,17 @@ export default function NycBoroughMap({
         ref={containerRef}
         className="relative flex h-[380px] w-full items-center justify-center overflow-hidden rounded-[4px] bg-[#dfe7ec] sm:h-[460px]"
         aria-label={`${label} borough projection map`}
-        onPointerLeave={() => {
+        onPointerLeave={(event) => {
+          // Lifting the finger keeps the value on screen.
+          if (event.pointerType === 'touch') {
+            return
+          }
+
           setHoveredPointer(null)
           onHoverCountryChange?.('')
         }}
-        onPointerMove={(event) => {
-          if (isCompactLayout) {
-            return
-          }
-
-          const boroughName = resolveBoroughFromEvent(event)
-          const bounds = containerRef.current?.getBoundingClientRect()
-
-          if (!boroughName || !bounds) {
-            setHoveredPointer(null)
-            onHoverCountryChange?.('')
-            return
-          }
-
-          setHoveredPointer({
-            x: event.clientX - bounds.left,
-            y: event.clientY - bounds.top,
-          })
-          onHoverCountryChange?.(boroughName)
-        }}
+        onPointerDown={showValueAt}
+        onPointerMove={showValueAt}
         onClick={(event) => {
           const boroughName = resolveBoroughFromEvent(event)
           const region = boroughName ? regionByName.get(boroughName) : null

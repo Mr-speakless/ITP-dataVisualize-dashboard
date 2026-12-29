@@ -5,7 +5,6 @@ import {
 } from '../worldData.js'
 import { useCompactLayout } from '../hooks/useMediaQuery.js'
 
-const chartWidth = 1100
 const gridSegments = 10
 const yAxisStepMultipliers = [1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10]
 
@@ -146,13 +145,16 @@ export default function CountryTrendChart({
   const [hoveredPointer, setHoveredPointer] = useState(null)
   const isCompactLayout = useCompactLayout()
 
-  const chartHeight = isCompactLayout ? 520 : 420
+  // The compact drawing is about as wide as a phone, so its text and lines keep their real size.
+  const chartWidth = isCompactLayout ? 360 : 1100
+  const chartHeight = isCompactLayout ? 280 : 420
+  const lineScale = isCompactLayout ? 0.5 : 1
   const chartMargin = isCompactLayout
     ? {
-        top: 18,
-        right: 6,
-        bottom: 44,
-        left: 74,
+        top: 8,
+        right: 14,
+        bottom: 26,
+        left: 58,
       }
     : {
         top: 18,
@@ -271,6 +273,19 @@ export default function CountryTrendChart({
     }
   }, [hoveredIndex, hoveredPointer, isCompactLayout, tooltipColumnCount])
 
+  // On phones the values sit below the chart and follow the finger.
+  function showCompactValues(event) {
+    if (dates.length === 0) {
+      return
+    }
+
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const relativeX = clamp((event.clientX - bounds.left) / bounds.width, 0, 1)
+
+    setHoveredIndex(Math.round(relativeX * (dates.length - 1)))
+    setHoveredPointer(null)
+  }
+
   if (error) {
     return (
       <div className="flex min-h-[320px] w-full items-center justify-center rounded-[14px] border border-grey bg-grey-bg px-6 text-center">
@@ -341,8 +356,8 @@ export default function CountryTrendChart({
               x2={chartWidth - chartMargin.right}
               y2={y}
               stroke="var(--color-grey)"
-              strokeWidth="2"
-              strokeDasharray="10 10"
+              strokeWidth={2 * lineScale}
+              strokeDasharray={isCompactLayout ? '4 4' : '10 10'}
             />
           )
         })}
@@ -353,7 +368,7 @@ export default function CountryTrendChart({
           x2={chartWidth - chartMargin.right}
           y2={chartMargin.top + innerHeight}
           stroke="#8f8f8f"
-          strokeWidth="2"
+          strokeWidth={2 * lineScale}
         />
 
         {yAxis.ticks.map((tickValue) => {
@@ -365,13 +380,13 @@ export default function CountryTrendChart({
           return (
             <text
               key={`y-label-${tickValue}`}
-              x={chartMargin.left - (isCompactLayout ? 8 : 16)}
-              y={y + 5}
+              x={chartMargin.left - (isCompactLayout ? 6 : 16)}
+              y={y + (isCompactLayout ? 4 : 5)}
               textAnchor="end"
               className="fill-black"
               style={{
                 fontFamily: 'var(--font-mono, monospace)',
-                fontSize: isCompactLayout ? 16 : 16,
+                fontSize: isCompactLayout ? 11 : 16,
               }}
             >
               {formatAxisValue(tickValue)}
@@ -384,7 +399,7 @@ export default function CountryTrendChart({
             dates.length === 1
               ? chartMargin.left + innerWidth / 2
               : chartMargin.left + (innerWidth * tick.index) / Math.max(dates.length - 1, 1)
-          const tickSize = tick.type === 'major' ? 16 : 10
+          const tickSize = (tick.type === 'major' ? 16 : 10) * lineScale
 
           return (
             <g key={`x-tick-${tick.index}-${tick.type}`}>
@@ -394,17 +409,17 @@ export default function CountryTrendChart({
                 x2={x}
                 y2={chartMargin.top + innerHeight + tickSize}
                 stroke="#8f8f8f"
-                strokeWidth="2"
+                strokeWidth={2 * lineScale}
               />
               {tick.label ? (
                 <text
                   x={x}
-                  y={chartMargin.top + innerHeight + 32}
+                  y={chartMargin.top + innerHeight + (isCompactLayout ? 20 : 32)}
                   textAnchor="middle"
                   className="fill-black"
                   style={{
                     fontFamily: 'var(--font-mono, monospace)',
-                    fontSize: isCompactLayout ? 18 : 18,
+                    fontSize: isCompactLayout ? 12 : 18,
                   }}
                 >
                   {tick.label}
@@ -432,7 +447,7 @@ export default function CountryTrendChart({
                 fill="none"
                 stroke={item.color}
                 strokeOpacity={isDimmed ? '0.18' : isHighlighted ? '1' : '0.6'}
-                strokeWidth={isHighlighted ? '3.2' : '1.5'}
+                strokeWidth={isHighlighted ? (isCompactLayout ? '2.4' : '3.2') : '1.5'}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -448,17 +463,17 @@ export default function CountryTrendChart({
               x2={hoveredX}
               y2={chartMargin.top + innerHeight}
               stroke="#8f8f8f"
-              strokeWidth="2"
+              strokeWidth={2 * lineScale}
             />
             {hoveredEntries.map((item) => (
               <circle
                 key={`hover-point-${item.name}`}
                 cx={hoveredX}
                 cy={item.y}
-                r="7"
+                r={isCompactLayout ? 4 : 7}
                 fill={item.color}
                 stroke="#ffffff"
-                strokeWidth="3"
+                strokeWidth={isCompactLayout ? 1.5 : 3}
               />
             ))}
           </>
@@ -471,8 +486,10 @@ export default function CountryTrendChart({
           height={innerHeight}
           fill="#ffffff"
           fillOpacity="0.001"
-          onPointerLeave={() => {
-            if (isCompactLayout) {
+          style={{ touchAction: 'pan-y' }}
+          onPointerLeave={(event) => {
+            // Lifting the finger keeps the values on screen.
+            if (isCompactLayout || event.pointerType === 'touch') {
               return
             }
             setHoveredIndex(null)
@@ -480,6 +497,7 @@ export default function CountryTrendChart({
           }}
           onPointerMove={(event) => {
             if (isCompactLayout) {
+              showCompactValues(event)
               return
             }
 
@@ -503,17 +521,9 @@ export default function CountryTrendChart({
               })
           }}
           onPointerDown={(event) => {
-            if (!isCompactLayout || dates.length === 0) {
-              return
+            if (isCompactLayout) {
+              showCompactValues(event)
             }
-
-            const bounds = event.currentTarget.getBoundingClientRect()
-            const relativeX = clamp((event.clientX - bounds.left) / bounds.width, 0, 1)
-            const nextIndex =
-              dates.length === 1 ? 0 : Math.round(relativeX * (dates.length - 1))
-
-            setHoveredIndex(nextIndex)
-            setHoveredPointer(null)
           }}
         />
       </svg>

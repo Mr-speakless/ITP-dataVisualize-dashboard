@@ -7,7 +7,6 @@ import {
 } from '../worldData.js'
 import { buildMapScale, formatRegionValue, getMapValue } from '../mapScale.js'
 import MapLegend from './MapLegend.jsx'
-import { useCompactLayout } from '../hooks/useMediaQuery.js'
 
 const outOfScopeFillColor = '#eef2f4'
 
@@ -107,7 +106,6 @@ export default function NycZipcodeMap({
 }) {
   const containerRef = useRef(null)
   const [hoveredPointer, setHoveredPointer] = useState(null)
-  const isCompactLayout = useCompactLayout()
 
   const regionByName = useMemo(() => {
     const map = new Map()
@@ -152,6 +150,24 @@ export default function NycZipcodeMap({
     return regionByName.has(id) ? id : ''
   }
 
+  const showValueAt = (event) => {
+    const zip = resolveZipFromEvent(event)
+    const bounds = containerRef.current?.getBoundingClientRect()
+
+    if (!zip || !bounds) {
+      setHoveredPointer(null)
+      onHoverCountryChange?.('')
+      return
+    }
+
+    const edge = Math.min(110, bounds.width / 2)
+    setHoveredPointer({
+      x: Math.min(Math.max(event.clientX - bounds.left, edge), bounds.width - edge),
+      y: Math.max(event.clientY - bounds.top, 64),
+    })
+    onHoverCountryChange?.(zip)
+  }
+
   if (error) {
     return (
       <div className="flex min-h-[320px] w-full items-center justify-center rounded-[14px] border border-grey bg-grey-bg px-6 text-center">
@@ -193,30 +209,17 @@ export default function NycZipcodeMap({
         ref={containerRef}
         className="relative flex h-[380px] w-full items-center justify-center overflow-hidden rounded-[4px] bg-[#dfe7ec] sm:h-[460px]"
         aria-label={`${boroughName} zipcode projection map`}
-        onPointerLeave={() => {
+        onPointerLeave={(event) => {
+          // Lifting the finger keeps the value on screen.
+          if (event.pointerType === 'touch') {
+            return
+          }
+
           setHoveredPointer(null)
           onHoverCountryChange?.('')
         }}
-        onPointerMove={(event) => {
-          if (isCompactLayout) {
-            return
-          }
-
-          const zip = resolveZipFromEvent(event)
-          const bounds = containerRef.current?.getBoundingClientRect()
-
-          if (!zip || !bounds) {
-            setHoveredPointer(null)
-            onHoverCountryChange?.('')
-            return
-          }
-
-          setHoveredPointer({
-            x: event.clientX - bounds.left,
-            y: event.clientY - bounds.top,
-          })
-          onHoverCountryChange?.(zip)
-        }}
+        onPointerDown={showValueAt}
+        onPointerMove={showValueAt}
         onClick={(event) => {
           const zip = resolveZipFromEvent(event)
           const region = zip ? regionByName.get(zip) : null

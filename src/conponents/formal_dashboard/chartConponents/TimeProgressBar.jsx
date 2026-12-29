@@ -208,10 +208,13 @@ export default function TimeProgressBar({
 
     window.addEventListener('pointermove', handlePointerMove)
     window.addEventListener('pointerup', handlePointerUp)
+    // A drag that turns into page scrolling ends with a cancel instead of an up.
+    window.addEventListener('pointercancel', handlePointerUp)
 
     return () => {
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', handlePointerUp)
+      window.removeEventListener('pointercancel', handlePointerUp)
     }
   }, [boundedDates, isDragging, onValueDateChange])
 
@@ -306,7 +309,7 @@ export default function TimeProgressBar({
         </button>
 
         <div
-          className="order-2 relative flex h-10 min-w-0 flex-1 items-center overflow-visible sm:order-3"
+          className="order-2 relative flex h-10 min-w-0 touch-pan-y flex-1 items-center overflow-visible sm:order-3"
           onPointerDown={handleTrackPointerDown}
         >
           <div
@@ -370,9 +373,9 @@ export default function TimeProgressBar({
       </div>
 
       <div className="grid w-full grid-cols-2 gap-3 sm:contents">
-        <div className="order-3 flex items-center gap-2 sm:order-2 sm:block">
+        <div className="order-3 flex flex-col gap-1 sm:order-2 sm:block">
           <span className="ty-small shrink-0 text-dark-grey sm:hidden">From:</span>
-          <label className="group flex h-10 w-full items-center justify-center rounded-[6px] border border-grey bg-white px-2 transition-colors duration-150 hover:bg-white focus-within:bg-white sm:w-[132px] sm:shrink-0">
+          <label className="group flex h-10 w-full items-center justify-center rounded-[6px] border border-grey bg-white px-1 transition-colors duration-150 hover:bg-white focus-within:bg-white sm:w-[132px] sm:px-2 sm:shrink-0">
             <input
               type="text"
               inputMode="text"
@@ -391,9 +394,9 @@ export default function TimeProgressBar({
           </label>
         </div>
 
-        <div className="order-4 flex items-center gap-2 sm:order-4 sm:block">
+        <div className="order-4 flex flex-col gap-1 sm:order-4 sm:block">
           <span className="ty-small shrink-0 text-dark-grey sm:hidden">To:</span>
-          <label className="group flex h-10 w-full items-center justify-center rounded-[6px] border border-grey bg-white px-2 transition-colors duration-150 hover:bg-white focus-within:bg-white sm:w-[132px] sm:shrink-0">
+          <label className="group flex h-10 w-full items-center justify-center rounded-[6px] border border-grey bg-white px-1 transition-colors duration-150 hover:bg-white focus-within:bg-white sm:w-[132px] sm:px-2 sm:shrink-0">
             <input
               type="text"
               inputMode="text"
